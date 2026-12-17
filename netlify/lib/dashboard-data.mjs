@@ -137,9 +137,34 @@ function diff(prev, cur) {
   return out.map((e, i) => ({ id: `${t}-${i}`, t, ...e }));
 }
 
+// YouTube serves counts from several servers, so a number can flip 1 → 0 → 1 between pulls.
+// Keep the highest value seen; accept a lower one only if it stays lower for 30 minutes
+// (real drops: spam views removed, a like taken back). Stops fake "+1" events.
+const SETTLE_MS = 30 * 60 * 1000;
+function settleValue(p, value, t) {
+  if (!p || value >= p.max) return { max: value, lowSince: null };
+  if (!p.lowSince) return { max: p.max, lowSince: t };
+  if (t - p.lowSince >= SETTLE_MS) return { max: value, lowSince: null };
+  return p;
+}
+function settle(cur, peaks) {
+  const next = {};
+  const videos = cur.videos.map((v) => {
+    const p = peaks[v.id] || {};
+    const q = {};
+    for (const k of ["views", "likes", "comments"]) q[k] = settleValue(p[k], v[k], cur.t);
+    next[v.id] = q;
+    return { ...v, views: q.views.max, likes: q.likes.max, comments: q.comments.max };
+  });
+  const sp = settleValue(peaks._subs, cur.channel.subscribers, cur.t);
+  next._subs = sp;
+  return { settled: { ...cur, channel: { ...cur.channel, subscribers: sp.max }, videos }, peaks: next };
+}
+
 // Store a new pull: snapshot history, event log, last-viewed times.
-export async function record(cur) {
+export async function record(raw) {
   const s = store();
+  const { settled: cur, peaks } = settle(raw, await get("peaks", {}));
   const prevMeta = await s.getWithMetadata("latest", { type: "json" });
   const prev = prevMeta?.data ?? null;
   // Claim this pull: if another request saved a newer pull meanwhile, don't log its changes twice.
@@ -164,6 +189,7 @@ export async function record(cur) {
   }
 
   await Promise.all([
+    s.setJSON("peaks", peaks),
     s.setJSON("events", log),
     s.setJSON("lastViewed", lastViewed),
     s.setJSON("snapshots", snaps),
