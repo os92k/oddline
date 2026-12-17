@@ -189,13 +189,14 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     lastViewedAt: lastViewed[v.id] || null,
   }));
   const sum = (k) => videos.reduce((a, v) => a + v[k], 0);
-  const series = snapshots.map((s) => ({ t: s.t, views: s.views, subs: s.subs }));
+  // Old-format points (with a per-video "v" map) used YouTube's lagging channel counter, so skip them.
+  const series = snapshots.filter((s) => !s.v).map((s) => ({ t: s.t, views: s.views, subs: s.subs }));
   const viewsNow = sum("views");
   if (!series.length || series[series.length - 1].t < live.t) series.push({ t: live.t, views: viewsNow, subs: live.channel.subscribers });
 
   return {
     updatedAt: new Date(live.t).toISOString(),
-    trackingSince: snapshots[0] ? new Date(snapshots[0].t).toISOString() : new Date(live.t).toISOString(),
+    trackingSince: new Date((snapshots.find((s) => !s.v) || live).t).toISOString(),
     channel: { ...live.channel, views: Math.max(live.channel.views, viewsNow), videoCount: Math.max(live.channel.videoCount, videos.length) },
     totals: { subscribers: live.channel.subscribers, views: viewsNow, likes: sum("likes"), comments: sum("comments") },
     counts: {

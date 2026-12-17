@@ -358,7 +358,7 @@ function renderList(){
       row = document.createElement("div"); row.className = "row"; row.dataset.id = v.id;
       row.innerHTML = `<div class="th"><img alt=""><span class="rank"></span></div>
         <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="chip"></span><span class="when"></span><span class="seenwrap"></span></div></div>
-        ${["views","likes","comments"].map(k => `<div class="stat" data-k="${k}"><div class="n" data-v="${v[k]}">${fmt.format(v[k])}</div><div class="l">${icon(STAT_ICON[k])}${k}</div><span class="d"></span></div>`).join("")}`;
+        ${["views","likes","comments"].map(k => `<div class="stat" data-k="${k}"><div class="n" data-v="${v[k]}">${fmt.format(v[k])}</div><div class="l" title="${k}">${icon(STAT_ICON[k])}</div><span class="d"></span></div>`).join("")}`;
       if (!first) row.style.animation = "slideIn .5s var(--ease) both";
     }
     const img = row.querySelector("img"); if (img.getAttribute("src") !== v.thumbnail) img.src = v.thumbnail || "";
