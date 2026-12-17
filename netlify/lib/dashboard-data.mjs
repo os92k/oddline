@@ -91,6 +91,7 @@ export async function collect() {
       title: v.snippet.title,
       thumbnail: v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url,
       uploadedAt: v.snippet.publishedAt,
+      url: `https://youtube.com/shorts/${v.id}`,
       privacy: v.status.privacyStatus,
       publishAt: v.status.publishAt || null,
       views: n(v.statistics?.viewCount),
@@ -103,8 +104,9 @@ export async function collect() {
 
 // Strong consistency: always read the very latest write, so a pull is never compared
 // with an old copy (which would report the same views twice).
-const store = () => getStore({ name: "oddline-dashboard", consistency: "strong" });
-const get = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
+const storeName = (platform) => (platform === "youtube" ? "oddline-dashboard" : `oddline-dashboard-${platform}`);
+const store = (platform = "youtube") => getStore({ name: storeName(platform), consistency: "strong" });
+const get = async (platform, k, d) => (await store(platform).get(k, { type: "json" })) ?? d;
 
 const statusOf = (v) =>
   v.publishAt && v.privacy === "private" ? "scheduled" : v.privacy === "public" ? "posted" : v.privacy;
@@ -162,14 +164,15 @@ function settle(cur, peaks) {
 }
 
 // Store a new pull: snapshot history, event log, last-viewed times.
-export async function record(raw) {
-  const s = store();
+export async function record(raw, platform = "youtube") {
+  const s = store(platform);
+  const get = (k, d) => (s.get(k, { type: "json" }).then((v) => v ?? d));
   const { settled: cur, peaks } = settle(raw, await get("peaks", {}));
   const prevMeta = await s.getWithMetadata("latest", { type: "json" });
   const prev = prevMeta?.data ?? null;
   // Claim this pull: if another request saved a newer pull meanwhile, don't log its changes twice.
   const claim = await s.setJSON("latest", cur, prevMeta?.etag ? { onlyIfMatch: prevMeta.etag } : { onlyIfNew: true });
-  if (claim && claim.modified === false) return loadState();
+  if (claim && claim.modified === false) return loadState(platform);
   const events = diff(prev, cur);
 
   const lastViewed = await get("lastViewed", {});
@@ -199,16 +202,16 @@ export async function record(raw) {
   return { latest: cur, events: log, lastViewed, snapshots: snaps };
 }
 
-export async function clearEvents() {
-  await store().setJSON("events", []);
+export async function clearEvents(platform = "youtube") {
+  await store(platform).setJSON("events", []);
 }
 
-export async function loadState() {
+export async function loadState(platform = "youtube") {
   const [latest, events, lastViewed, snapshots] = await Promise.all([
-    get("latest", null),
-    get("events", []),
-    get("lastViewed", {}),
-    get("snapshots", []),
+    get(platform, "latest", null),
+    get(platform, "events", []),
+    get(platform, "lastViewed", {}),
+    get(platform, "snapshots", []),
   ]);
   return { latest, events, lastViewed, snapshots };
 }
@@ -216,6 +219,7 @@ export async function loadState() {
 export function buildDashboard({ latest, events, lastViewed, snapshots }) {
   const live = latest;
   const titles = Object.fromEntries(live.videos.map((v) => [v.id, v.title]));
+  const urls = Object.fromEntries(live.videos.map((v) => [v.id, v.url]));
   const videos = live.videos.map((v) => ({
     ...v,
     status: statusOf(v),
@@ -251,7 +255,7 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     videos,
     comments: (live.comments || [])
       .filter((c) => !c.authorChannelId || c.authorChannelId !== live.channel.id) // hide your own comments
-      .map((c) => ({ ...c, videoTitle: titles[c.videoId] || "" })),
+      .map((c) => ({ ...c, videoTitle: titles[c.videoId] || "", videoUrl: urls[c.videoId] || c.videoUrl || null })),
     events: events.slice(-MAX_EVENTS).reverse(),
     series,
   };

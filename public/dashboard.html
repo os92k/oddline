@@ -195,6 +195,46 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .cm.fresh{animation:fresh2 .6s var(--ease) both}
 @keyframes fresh2{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
 
+/* platform switcher */
+.tabs{display:flex;gap:6px;padding:5px;border-radius:999px;background:var(--s1);margin-left:8px}
+.tab{height:38px;min-width:38px;padding:0 12px;border-radius:999px;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:transparent;color:var(--ink2);font:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:background .3s var(--ease),color .3s,transform .3s var(--ease)}
+.tab svg.i{width:20px;height:20px}
+.tab:hover{color:var(--ink);transform:translateY(-1px)}
+.tab.on{background:var(--s3);color:var(--ink)}
+.tab .lbl{display:none}
+.tab.on .lbl{display:inline}
+.tab[data-p=all].on{background:var(--lime);color:var(--bg)}
+.pi-youtube{color:#FF5A4F}.pi-instagram{color:#E8638F}.pi-tiktok{color:#5EE7DF}.pi-all{color:currentColor}
+.tab.on .pi-all{color:var(--bg)}
+.pb{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:7px;background:var(--s2);margin-right:7px;vertical-align:-5px;flex:none}
+.pb svg.i{width:13px;height:13px}
+.phi{width:36px;height:52px;border-radius:8px;background:var(--s2);display:grid;place-items:center}
+.phi svg.i{width:18px;height:18px}
+.tag{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px}
+.tag.bad{background:rgba(224,122,79,.16);color:var(--orange)}
+.tag.run{background:rgba(185,136,213,.16);color:var(--pale)}
+.conn{padding:46px 28px;text-align:center;max-width:520px;margin:6vh auto}
+.conn svg.big-i{width:44px;height:44px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.conn h2{margin:14px 0 8px;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.conn p{color:var(--ink2);margin:0 auto 18px;max-width:380px;line-height:1.5}
+.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:10px 20px;background:var(--lime);color:var(--bg);cursor:pointer}
+.btn.ghost{background:var(--s3);color:var(--ink)}
+.conn .err{color:var(--orange);font-size:13px;margin-top:14px;word-break:break-word}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:rgba(21,23,26,.55);border-radius:16px;padding:14px 16px}
+.tile .l{color:var(--ink2);font-size:12px}
+.tile .n{font-size:26px;font-weight:800;letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums}
+.tile .c{color:var(--ink2);font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp{display:flex;align-items:center;gap:12px;background:rgba(21,23,26,.55);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.cmp .pb{width:32px;height:32px;border-radius:10px;margin:0}
+.cmp .pb svg.i{width:18px;height:18px}
+.cmp .nm{font-weight:700;font-size:14px;min-width:0;flex:1}
+.cmp .nm small{display:block;color:var(--ink2);font-weight:400;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp .st{display:flex;gap:16px;font-variant-numeric:tabular-nums;font-size:12px;color:var(--ink2)}
+.cmp .st b{display:block;color:var(--ink);font-size:15px;font-weight:800}
+.cmp .btn{padding:7px 14px;font-size:12px}
+.warnbar{background:rgba(224,122,79,.12);color:var(--orange);border-radius:12px;padding:8px 14px;margin-bottom:16px;font-size:12px}
+@media (max-width:820px){.top{flex-wrap:wrap}.tabs{order:3;margin:0;width:100%;justify-content:space-between}.tab{flex:1}.cmp .st{display:none}}
 footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-height:1.6}
 
 /* gate */
@@ -224,15 +264,19 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
 <div class="wrap" id="app" hidden>
   <div class="top rv">
     <div class="logo"><img id="avatar" alt=""><div><div class="w">ODDLINE</div><div class="h" id="handle"></div></div></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Platform"></div>
     <div class="sp"></div>
     <div class="status"><span class="dot" id="dot"></span><b>LIVE</b><span id="ago">connecting…</span></div>
     <button class="iconbtn" id="refresh" aria-label="Refresh now"><svg class="i" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg></button>
   </div>
 
+  <div id="warn" class="warnbar" hidden></div>
+  <section class="panel conn rv" id="connect" hidden></section>
+  <div id="view">
   <section class="hero">
     <div class="panel rv" style="animation-delay:.05s">
       <div class="subs">
-        <div class="eyebrow">Subscribers</div>
+        <div class="eyebrow" id="subsEye">Subscribers</div>
         <div class="big" id="subs" data-v="0">0</div>
         <div class="cap" id="subsCap"></div>
       </div>
@@ -240,8 +284,8 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
       <div class="strip" id="strip"></div>
     </div>
     <div class="panel goals rv" style="animation-delay:.12s">
-      <div class="eyebrow">YouTube Partner Program</div>
-      <h2>Road to getting paid</h2>
+      <div class="eyebrow" id="sideEye">YouTube Partner Program</div>
+      <h2 id="sideTitle">Road to getting paid</h2>
       <div id="tiers"></div>
     </div>
   </section>
@@ -279,6 +323,7 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
       </div>
     </div>
   </section>
+  </div>
 </div>
 
 <script>
@@ -305,6 +350,113 @@ const ICON = {
   lock:'<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
 };
 const icon = k => `<svg class="i" viewBox="0 0 24 24">${ICON[k] || ICON.live}</svg>`;
+
+/* ---------- platforms ---------- */
+const PLAT = {
+  youtube:   {name:"YouTube",   ic:'<rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 15 12 10 15" fill="currentColor"/>', fans:"subscriber"},
+  instagram: {name:"Instagram", ic:'<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".7" fill="currentColor"/>', fans:"follower"},
+  tiktok:    {name:"TikTok",    ic:'<path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M14 3c.4 2.6 2.1 4.2 5 4.4"/>', fans:"follower"},
+  all:       {name:"All",       ic:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'},
+};
+const ORDER = ["youtube","instagram","tiktok"];
+const pico = p => `<svg class="i pi-${p}" viewBox="0 0 24 24">${PLAT[p].ic}</svg>`;
+const pb = p => plat === "all" && p ? `<span class="pb" title="${PLAT[p].name}">${pico(p)}</span>` : "";
+let plat = "youtube", all = null;
+try{ const sv = localStorage.getItem("oddlinePlat"); if (sv && PLAT[sv]) plat = sv; }catch{}
+$("tabs").innerHTML = [...ORDER, "all"].map(p => `<button class="tab" role="tab" data-p="${p}" aria-label="${PLAT[p].name}" title="${PLAT[p].name}">${pico(p)}<span class="lbl">${PLAT[p].name}</span></button>`).join("");
+$("tabs").onclick = e => { const b = e.target.closest(".tab"); if (b) setPlat(b.dataset.p); };
+function markTabs(){ document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.p === plat; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }); }
+
+/* one platform's data, tagged so rows know where they came from */
+function tagged(p, d){
+  return {...d,
+    videos: d.videos.map(v => ({...v, plat:p})),
+    events: d.events.map(e => ({...e, plat:p})),
+    comments: d.comments.map(c => ({...c, plat:p})),
+    queue: (d.queue || []).map(q => ({...q, plat:p})),
+  };
+}
+const usable = p => all?.[p]?.connected && !all[p].error && all[p].updatedAt;
+
+/* everything together: same shape as one platform */
+function mergeAll(){
+  const ps = ORDER.filter(usable);
+  if (!ps.length) return null;
+  const D = ps.map(p => [p, tagged(p, all[p])]);
+  const sum = f => D.reduce((a, [, d]) => a + f(d), 0);
+  const pre = (p, id) => id == null ? id : p + ":" + id;
+  const videos = D.flatMap(([p, d]) => d.videos.map(v => ({...v, id: pre(p, v.id)})));
+  const comments = D.flatMap(([p, d]) => d.comments.map(c => ({...c, id: pre(p, c.id)}))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+  const events = D.flatMap(([p, d]) => d.events.map(e => ({...e, id: pre(p, e.id), videoId: pre(p, e.videoId)}))).sort((a, b) => b.t - a.t).slice(0, 30);
+  const lines = D.map(([, d]) => d.series).filter(s => s.length);
+  const ts = [...new Set(lines.flatMap(s => s.map(x => x.t)))].sort((a, b) => a - b);
+  const at = lines.map(() => 0), last = lines.map(s => s[0]);
+  let series = ts.map(t => { let views = 0, subs = 0; lines.forEach((s, i) => { while (at[i] < s.length && s[at[i]].t <= t){ last[i] = s[at[i]]; at[i]++; } views += last[i].views; subs += last[i].subs; }); return {t, views, subs}; });
+  const step = Math.ceil(series.length / 500); if (step > 1) series = series.filter((_, i) => i % step === 0 || i === series.length - 1);
+  const yt = all.youtube?.goals;
+  return {
+    updatedAt: D.map(([, d]) => d.updatedAt).sort().pop(),
+    channel: {title: "ODDLINE", handle: `${ps.length} platform${ps.length > 1 ? "s" : ""}`, avatar: all.youtube?.channel?.avatar || D[0][1].channel.avatar},
+    totals: {subscribers: sum(d => d.totals.subscribers), views: sum(d => d.totals.views), likes: sum(d => d.totals.likes), comments: sum(d => d.totals.comments)},
+    counts: {scheduled: sum(d => d.counts.scheduled), posted: sum(d => d.counts.posted), hidden: sum(d => d.counts.hidden)},
+    goals: yt || {subscribers: 0, publicUploads90: 0, shortsViews90: 0},
+    videos, comments, events, queue: D.flatMap(([, d]) => d.queue), series, platforms: ps,
+  };
+}
+const currentData = () => plat === "all" ? mergeAll() : (usable(plat) ? tagged(plat, all[plat]) : null);
+
+function resetView(){
+  ["list", "comments", "events", "strip"].forEach(id => $(id).innerHTML = "");
+  seenEvents.clear(); seenComments.clear(); unreadEv = unreadCm = 0;
+  $("evPill").classList.remove("on"); $("cmPill").classList.remove("on");
+  Object.keys(barW).forEach(k => delete barW[k]);
+  drawn = false; first = true;
+  const sb = $("subs"); sb.dataset.v = "0"; sb.textContent = "0";
+}
+function setPlat(p){
+  if (p === plat && data) return;
+  plat = p; try{ localStorage.setItem("oddlinePlat", p); }catch{}
+  resetView(); applyView(); first = false;
+}
+
+/* ---------- connect / error panel ---------- */
+const CONNECT_TEXT = {
+  youtube: "YouTube isn't connected. Add YT_CLIENT_ID, YT_CLIENT_SECRET and YT_REFRESH_TOKEN in Netlify (run get-token.mjs), then redeploy.",
+  instagram: "Link your Instagram Business or Creator account so ODDLINE can read stats and publish reels, photos and stories.",
+  tiktok: "Link your TikTok account so ODDLINE can read stats and publish videos.",
+};
+async function connectPlat(p){
+  const out = $("connErr"); if (out) out.textContent = "";
+  try{
+    const r = await fetch(`/api/connect/${p}/start`, {headers: {"x-dashboard-key": key}});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error + (j.redirectUri ? ` (redirect URI to register: ${j.redirectUri})` : ""));
+    location.href = j.url;
+  }catch(e){ if (out) out.textContent = e.message; else alert(e.message); }
+}
+window.connectPlat = connectPlat;
+function renderConnect(){
+  const a = all?.[plat], c = $("connect");
+  const showWarn = a?.error;
+  c.innerHTML = `<svg class="big-i pi-${plat}" viewBox="0 0 24 24">${PLAT[plat].ic}</svg>
+    <h2>${showWarn ? PLAT[plat].name + " hit a problem" : "Connect " + PLAT[plat].name}</h2>
+    <p>${showWarn ? esc(a.error) : CONNECT_TEXT[plat]}</p>
+    ${plat !== "youtube" ? `<button class="btn" onclick="connectPlat('${plat}')">${showWarn ? "Reconnect" : "Connect"} ${PLAT[plat].name}</button> ` : ""}
+    <button class="btn ghost" onclick="load()">Check again</button>
+    <div class="err" id="connErr"></div>`;
+}
+
+function applyView(){
+  markTabs();
+  const d = currentData();
+  const bad = plat !== "all" ? (!usable(plat)) : !d;
+  $("connect").hidden = !bad; $("view").hidden = bad;
+  if (bad){ data = null; if (plat === "all") $("connect").innerHTML = `<svg class="big-i" viewBox="0 0 24 24">${PLAT.all.ic}</svg><h2>Nothing connected yet</h2><p>Pick a platform icon above and connect it.</p>`; else renderConnect(); $("warn").hidden = true; return; }
+  data = d;
+  const w = plat === "all" ? "" : all[plat].warning;
+  $("warn").hidden = !w; $("warn").textContent = w ? `${PLAT[plat].name}: couldn't refresh (${w}). Showing the last numbers.` : "";
+  render();
+}
 
 /* ---------- YouTube Partner Program thresholds ---------- */
 // Fan funding tier: 500 subs + 3 public uploads (90 days) + 3M Shorts views (90 days).
@@ -387,9 +539,9 @@ async function load(){
     if (r.status === 404){ try{ localStorage.removeItem("oddlineKey") }catch{}; key = null; return gate("That key didn't work."); }
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
-    data = j; lastFetch = Date.now();
+    all = j.platforms; lastFetch = Date.now();
     $("gate").style.display = "none"; $("app").hidden = false;
-    render();
+    applyView();
     $("dot").classList.remove("err");
     first = false;
     schedule(document.hidden ? POLL_HIDDEN_MS : POLL_MS);
@@ -410,29 +562,33 @@ function render(){
   const c = data.channel;
   if (c.avatar && $("avatar").getAttribute("src") !== c.avatar) $("avatar").src = c.avatar;
   $("handle").textContent = c.handle || c.title;
-  renderHero(); renderGoals(); renderNext(); renderList(); renderComments(); renderEvents(); drawChart();
+  renderHero(); renderSide(); renderNext(); renderList(); renderComments(); renderEvents(); drawChart();
   tick();
 }
 
+const MS = [100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000];
+const nextMs = n => MS.find(m => m > n) || n;
 function renderHero(){
   const t = data.totals, k = data.counts, sb = $("subs"), before = Number(sb.dataset.v);
   setNum(sb, t.subscribers);
   if (!first && t.subscribers > before){ floatPlus(sb.parentElement, t.subscribers - before); }
-  const toNext = t.subscribers < 500 ? `<b>${fmt.format(500 - t.subscribers)}</b> to go for fan funding` : t.subscribers < 1000 ? `<b>${fmt.format(1000 - t.subscribers)}</b> to go for ad revenue` : `past the 1,000 mark`;
+  const isYT = plat === "youtube";
+  $("subsEye").textContent = isYT ? "Subscribers" : plat === "all" ? "Total followers" : "Followers";
+  const toNext = !isYT ? (plat === "all" ? `across <b>${data.platforms.length}</b> platform${data.platforms.length > 1 ? "s" : ""}` : `<b>${fmt.format(nextMs(t.subscribers) - t.subscribers)}</b> to the next milestone`) : t.subscribers < 500 ? `<b>${fmt.format(500 - t.subscribers)}</b> to go for fan funding` : t.subscribers < 1000 ? `<b>${fmt.format(1000 - t.subscribers)}</b> to go for ad revenue` : `past the 1,000 mark`;
   $("subsCap").innerHTML = toNext;
   // next subscriber milestone
-  const steps = [100, 500, 1000, 10000, 100000, 1000000];
+  const steps = isYT ? [100, 500, 1000, 10000, 100000, 1000000] : MS;
   const goal = steps.find(m => m > t.subscribers) || t.subscribers;
   const prev = [0, ...steps].filter(m => m <= t.subscribers).pop() || 0;
   const pct = Math.min(100, (t.subscribers - prev) / Math.max(1, goal - prev) * 100);
-  const why = {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal] || `${fmt.format(goal - t.subscribers)} to go`;
-  $("ms").innerHTML = `<div class="top2"><span>Next milestone · <b>${fmt.format(goal)} subscribers</b></span><span>${why}</span></div>
+  const why = (isYT && {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal]) || `${fmt.format(goal - t.subscribers)} to go`;
+  $("ms").innerHTML = `<div class="top2"><span>Next milestone · <b>${fmt.format(goal)} ${isYT ? "subscribers" : "followers"}</b></span><span>${why}</span></div>
     <div class="track">${bar("ms", Math.max(pct, 1.5))}</div><div class="marks"><span>${fmt.format(prev)}</span><span>${Math.floor(pct)}%</span><span>${fmt.format(goal)}</span></div>`;
   const likeRate = t.views ? (t.likes / t.views * 100) : 0;
   const defs = [
-    {id:"views", label:"Views", ic:"view", v:t.views, cap:"posted videos"},
+    {id:"views", label:"Views", ic:"view", v:t.views, cap:"posted"},
     {id:"likes", label:"Likes", ic:"like", v:t.likes, cap:`${likeRate.toFixed(1)}% of views`},
-    {id:"comments", label:"Comments", ic:"comment", v:t.comments, cap:"posted videos"},
+    {id:"comments", label:"Comments", ic:"comment", v:t.comments, cap:"posted"},
     {id:"posted", label:"Posted", ic:"film", v:k.posted, cap:`${k.scheduled} scheduled`},
   ];
   const strip = $("strip");
@@ -443,6 +599,32 @@ function renderHero(){
     setNum(n, d.v);
     if (!first && d.v > b) floatPlus(el, d.v - b);
   }
+}
+
+function renderSide(){
+  const eye = $("sideEye"), h = $("sideTitle"), box = $("tiers");
+  if (plat === "youtube"){ eye.textContent = "YouTube Partner Program"; h.textContent = "Road to getting paid"; return renderGoals(); }
+  const P = posted(), views = P.reduce((a, v) => a + v.views, 0), likes = P.reduce((a, v) => a + v.likes, 0), cm = P.reduce((a, v) => a + v.comments, 0);
+  if (plat === "all"){
+    eye.textContent = "Platforms"; h.textContent = "Side by side";
+    box.innerHTML = ORDER.map(p => {
+      const a = all[p];
+      if (!a?.connected) return `<div class="cmp"><span class="pb">${pico(p)}</span><div class="nm">${PLAT[p].name}<small>Not connected</small></div><button class="btn ghost" onclick="${p === "youtube" ? "setPlat('youtube')" : `connectPlat('${p}')`}">${p === "youtube" ? "Set up" : "Connect"}</button></div>`;
+      if (a.error) return `<div class="cmp"><span class="pb">${pico(p)}</span><div class="nm">${PLAT[p].name}<small>${esc(a.error)}</small></div><button class="btn ghost" onclick="setPlat('${p}')">Fix</button></div>`;
+      return `<div class="cmp"><span class="pb">${pico(p)}</span><div class="nm">${PLAT[p].name}<small>${esc(a.channel.handle || a.channel.title)}</small></div>
+        <div class="st"><span><b>${compact.format(a.totals.subscribers)}</b>${PLAT[p].fans}s</span><span><b>${compact.format(a.totals.views)}</b>views</span><span><b>${compact.format(a.totals.likes)}</b>likes</span></div></div>`;
+    }).join("");
+    return;
+  }
+  eye.textContent = PLAT[plat].name; h.textContent = "Account snapshot";
+  const best = [...P].sort((a, b) => b.views - a.views)[0];
+  const tile = (l, n, c) => `<div class="tile"><div class="l">${l}</div><div class="n">${n}</div><div class="c">${c || ""}</div></div>`;
+  box.innerHTML = `<div class="tiles">
+    ${tile("Posts", fmt.format(data.channel.videoCount), `${data.counts.scheduled} scheduled`)}
+    ${tile("Following", fmt.format(all[plat].channel.following || 0), "")}
+    ${tile("Avg views / post", P.length ? compact.format(Math.round(views / P.length)) : "0", `last ${P.length} posts`)}
+    ${tile("Engagement", views ? ((likes + cm) / views * 100).toFixed(1) + "%" : "0%", "likes + comments / views")}
+  </div>${best ? `<div class="note"><b>Top post</b> · ${esc(best.title)} · ${fmt.format(best.views)} views</div>` : ""}`;
 }
 
 function renderGoals(){
@@ -472,13 +654,24 @@ function renderGoals(){
   growBars();
 }
 
+function upNext(){
+  const a = data.videos.filter(v => v.status === "scheduled").map(v => ({k: v.id, title: v.title, thumb: v.thumbnail, at: v.publishAt, plat: v.plat, status: "scheduled"}));
+  const b = (data.queue || []).map(q => ({k: q.id, title: q.title, thumb: null, at: q.publishAt, plat: q.plat, status: q.status, err: q.error}));
+  return [...a, ...b].sort((x, y) => (x.status === "failed") - (y.status === "failed") || (x.at || "").localeCompare(y.at || ""));
+}
 function renderNext(){
-  const s = data.videos.filter(v => v.status === "scheduled").sort((a, b) => a.publishAt.localeCompare(b.publishAt));
+  const s = upNext();
   $("nextPanel").style.display = s.length ? "" : "none";
-  $("nextCount").textContent = s.length ? `${s.length} scheduled` : "";
+  const n = s.filter(x => x.status !== "failed").length;
+  $("nextCount").textContent = n ? `${n} scheduled` : "";
   moreBtn("nextMore", s.length, LIMIT.next, open.next, "Show all scheduled");
-  $("next").innerHTML = (open.next ? s : s.slice(0, LIMIT.next)).map(v => `<div class="nx"><img src="${esc(v.thumbnail)}" alt=""><div style="min-width:0">
-    <div class="t">${esc(v.title)}</div><div class="w"><span class="cd" data-cd="${v.publishAt}"></span>${clock(v.publishAt)}</div></div></div>`).join("");
+  $("next").innerHTML = (open.next ? s : s.slice(0, LIMIT.next)).map(v => {
+    const th = v.thumb ? `<img src="${esc(v.thumb)}" alt="">` : `<div class="phi">${pico(v.plat || plat)}</div>`;
+    const when = v.status === "failed" ? `<span class="tag bad" title="${esc(v.err)}">failed</span>${esc((v.err || "").slice(0, 40))}`
+      : v.status === "processing" || !v.at ? `<span class="tag run">publishing…</span>`
+      : `<span class="cd" data-cd="${v.at}"></span>${clock(v.at)}`;
+    return `<div class="nx">${th}<div style="min-width:0"><div class="t">${pb(v.plat)}${esc(v.title)}</div><div class="w">${when}</div></div></div>`;
+  }).join("");
 }
 
 function renderList(){
@@ -499,14 +692,15 @@ function renderList(){
     if (isNew){
       row = document.createElement("div"); row.className = "row"; row.dataset.id = v.id;
       row.innerHTML = `<div class="rank"></div><div class="th"><img alt=""></div>
-        <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="when"></span><span class="seenwrap"></span></div><div class="vbar"><i></i></div></div>
+        <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="pbw"></span><span class="when"></span><span class="seenwrap"></span></div><div class="vbar"><i></i></div></div>
         <div class="nums"><div class="v"><span class="gain"></span><span class="n" data-v="${v.views}">${fmt.format(v.views)}</span><small>views</small></div>
           <div class="o"><span>${icon("like")}<b class="lk" data-v="${v.likes}">${fmt.format(v.likes)}</b></span><span>${icon("comment")}<b class="cmn" data-v="${v.comments}">${fmt.format(v.comments)}</b></span></div></div>`;
       if (!first) row.classList.add("fresh");
     }
     row.querySelector(".rank").textContent = i + 1;
-    const img = row.querySelector("img"); if (img.getAttribute("src") !== v.thumbnail) img.src = v.thumbnail || "";
-    const a = row.querySelector(".tt"); a.textContent = v.title; a.href = `https://youtube.com/shorts/${v.id}`;
+    const img = row.querySelector("img"); if (img.getAttribute("src") !== v.thumbnail) img.src = v.thumbnail || "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+    const a = row.querySelector(".tt"); a.textContent = v.title; a.href = v.url || "#";
+    row.querySelector(".pbw").innerHTML = plat === "all" ? `<span class="pb" title="${PLAT[v.plat].name}" style="margin:0">${pico(v.plat)}</span>` : "";
     const when = row.querySelector(".when"); when.dataset.ago = v.liveAt; when.dataset.pre = "posted ";
     const sw = row.querySelector(".seenwrap"); if (v.lastViewedAt) sw.dataset.seen = v.lastViewedAt; else delete sw.dataset.seen;
     const n = row.querySelector(".n"), prevViews = Number(n.dataset.v);
@@ -529,7 +723,7 @@ function renderList(){
 
 function renderComments(){
   const box = $("comments");
-  if (!data.comments.length){ if (!seenComments.size) box.innerHTML = `<div class="empty">${icon("comment")}No comments yet.<br>New ones appear here live.</div>`; return; }
+  if (!data.comments.length){ if (!seenComments.size) box.innerHTML = `<div class="empty">${icon("comment")}${plat === "tiktok" ? "TikTok doesn't share comments with apps." : "No comments yet.<br>New ones appear here live."}</div>`; return; }
   box.querySelector(".empty")?.remove();
   let added = 0;
   [...data.comments].reverse().forEach(c => {
@@ -539,22 +733,23 @@ function renderComments(){
     const pic = c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=ini>${esc((c.author || "?").replace(/^@/, "")[0] || "?").toUpperCase()}</span>'">`
       : `<span class="ini">${esc((c.author || "?").replace(/^@/, "")[0] || "?").toUpperCase()}</span>`;
     el.innerHTML = `${pic}<div style="min-width:0;flex:1">
-      <div class="who">${esc(c.author)}<span data-ago="${c.at}"></span></div>
+      <div class="who">${pb(c.plat)}${esc(c.author)}<span data-ago="${c.at}"></span></div>
       <div class="bubble">${esc(c.text)}</div>
-      ${c.videoTitle ? `<span class="on">on <a href="https://youtube.com/shorts/${c.videoId}" target="_blank" rel="noopener">${esc(c.videoTitle)}</a></span>` : ""}</div>`;
+      ${c.videoTitle ? `<span class="on">on <a href="${esc(c.videoUrl || "#")}" target="_blank" rel="noopener">${esc(c.videoTitle)}</a></span>` : ""}</div>`;
     box.prepend(el); if (!first) added++;
   });
   bump("cm", added);
 }
 
 function evText(e){
+  const fan = e.plat && e.plat !== "youtube" ? "follower" : "subscriber";
   const vt = e.title ? ` on <span class="vt">${esc(e.title)}</span>` : "";
   switch (e.type){
     case "view": return `<b>${e.count === 1 ? "New view" : fmt.format(e.count) + " new views"}</b>${vt}`;
     case "like": return `<b>${e.count === 1 ? "New like" : fmt.format(e.count) + " new likes"}</b>${vt}`;
     case "comment": return `<b>${esc(e.author)}</b> commented${vt}<span class="q">“${esc(e.text)}”</span>`;
-    case "sub": return `<b>${e.count === 1 ? "New subscriber" : fmt.format(e.count) + " new subscribers"}</b> · now ${fmt.format(e.total)}`;
-    case "unsub": return `<b>${e.count === 1 ? "Lost a subscriber" : "Lost " + e.count + " subscribers"}</b> · now ${fmt.format(e.total)}`;
+    case "sub": return `<b>${e.count === 1 ? "New " + fan : fmt.format(e.count) + " new " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
+    case "unsub": return `<b>${e.count === 1 ? "Lost a " + fan : "Lost " + e.count + " " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
     default: return esc(e.type);
   }
 }
@@ -574,7 +769,7 @@ function renderEvents(){
     const isNew = !first && !seenEvents.has(e.id);
     seenEvents.add(e.id);
     const el = document.createElement("div"); el.className = `ev ty-${e.type}` + (isNew ? " fresh" : ""); el.dataset.id = e.id;
-    el.innerHTML = `<span class="nd">${icon(e.type)}</span><div class="tx">${evText(e)}<span class="tm" data-ago="${e.t}"></span></div>`;
+    el.innerHTML = `<span class="nd">${icon(e.type)}</span><div class="tx">${pb(e.plat)}${evText(e)}<span class="tm" data-ago="${e.t}"></span></div>`;
     box.prepend(el); if (isNew) added++;
   });
   evs.forEach(e => box.appendChild(box.querySelector(`[data-id="${e.id}"]`))); // keep newest first

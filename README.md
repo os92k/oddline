@@ -1,8 +1,10 @@
-# ODDLINE YouTube MCP server
+# ODDLINE social MCP server (YouTube + Instagram + TikTok)
 
 A private MCP server on Netlify that controls the ODDLINE YouTube channel:
 upload (and schedule) videos, edit / delete videos, thumbnails, playlists,
 comments and full YouTube Analytics.
+
+Setup guide: see SETUP.md.
 
 Endpoint: `https://<your-site>.netlify.app/mcp/<MCP_SECRET>`
 
@@ -51,3 +53,43 @@ Redeploy, then call `check_setup`.
   Until then: upload private, then publish from YouTube Studio.
 - Default quota: 10,000 units/day; an upload costs ~100 units (search 100, most reads 1).
 - Netlify sync functions time out (10 s default); `upload_short` suits short videos. For larger files use `start_upload`.
+
+
+---
+
+# Instagram + TikTok (v4)
+
+## What was added
+- **Auto cross-post**: `upload_short` (and `start_upload` when you pass `videoUrl`) also posts the video to Instagram (reel) and TikTok with the same title, description and tags (tags become hashtags), live or at the same scheduled time as YouTube. Set `crossPost: false` to skip. Private/unlisted uploads without a schedule are not cross-posted.
+- **Own scheduler** for Instagram and TikTok (their APIs cannot schedule): posts wait in a queue (Netlify Blobs) and a function that runs every minute publishes them. YouTube still uses YouTube's own schedule.
+- **Dashboard**: YouTube / Instagram / TikTok icons plus an **All** view.
+- **One-click connect** for Instagram and TikTok from the dashboard (tokens are stored and refreshed automatically).
+
+## New tools
+| Tool | What it does |
+|---|---|
+| `ig_post` | Reel, photo, story or carousel; `publishAt` schedules it |
+| `tt_post` | TikTok video (direct or draft to inbox); `publishAt` schedules it |
+| `queue_list`, `queue_get`, `queue_cancel`, `queue_reschedule`, `queue_retry` | Manage scheduled Instagram / TikTok posts |
+| `ig_account`, `ig_list_media`, `ig_media_insights`, `ig_account_insights` | Instagram stats |
+| `ig_list_comments`, `ig_reply_comment`, `ig_hide_comment`, `ig_delete_comment` | Instagram comments |
+| `tt_account`, `tt_creator_info`, `tt_list_videos` | TikTok stats and what you may post |
+| `check_social_setup` | Health check for Instagram + TikTok |
+
+## Netlify environment variables
+Existing: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `MCP_SECRET`.
+New:
+- `SITE_URL` = your site address, e.g. `https://oddline.netlify.app` (no trailing slash)
+- `IG_APP_ID`, `IG_APP_SECRET` (Meta app, Instagram product)
+- `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`
+- optional `TIKTOK_DEFAULT_PRIVACY` (default `SELF_ONLY`; set `PUBLIC_TO_EVERYONE` after TikTok approves your app)
+- optional `TIKTOK_PULL_FROM_URL=true` only if you verified your video domain in TikTok
+
+## Redirect URIs to register
+- Instagram (Meta app, Instagram > API setup with Instagram login > business login settings): `SITE_URL/api/connect/instagram/callback`
+- TikTok (developer portal, Login Kit): `SITE_URL/api/connect/tiktok/callback`
+
+## Limits to know
+- Instagram: Business/Creator account, 100 API posts per 24 h, video must be a public direct link (MP4/MOV, H.264 + AAC). In development mode only accounts with a role on the Meta app can connect, which is fine for your own account.
+- TikTok: until TikTok audits the app, posts can only be private (`SELF_ONLY`). TikTok exposes no comments API, so the dashboard shows none for it.
+- Neither platform lets an API follow, DM or delete posts.

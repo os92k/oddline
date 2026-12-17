@@ -1,0 +1,82 @@
+# ODDLINE setup guide (YouTube + Instagram + TikTok)
+
+Do the steps in order. Anything in CAPITALS is a Netlify environment variable.
+Replace `YOUR-SITE` with your Netlify address, e.g. `https://oddline.netlify.app` (no slash at the end).
+
+## 0. Deploy the code
+Push this repo to GitHub. Netlify rebuilds automatically.
+New files need no extra settings: functions in `netlify/functions` are picked up, and the two scheduled
+functions (`scheduler` every minute, `dashboard-snapshot` every hour) start by themselves.
+
+## 1. Core variables (Netlify > Site configuration > Environment variables)
+| Variable | Value |
+|---|---|
+| `MCP_SECRET` | the long random string you already have (also your dashboard key) |
+| `SITE_URL` | `https://YOUR-SITE` |
+
+Your MCP link stays the same: `https://YOUR-SITE/mcp/<MCP_SECRET>`.
+
+## 2. YouTube (already working)
+Keep `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
+To reconnect: `node get-token.mjs CLIENT_ID CLIENT_SECRET`, sign in, choose the ODDLINE channel, tick every permission,
+paste the new `YT_REFRESH_TOKEN` into Netlify and redeploy.
+
+## 3. Instagram
+Requirements: an Instagram **Business or Creator** account (Settings > Account type), not Personal.
+
+1. Go to https://developers.facebook.com > My Apps > Create App. Choose the "Other" / business type that offers the **Instagram** product.
+2. In the app add the product **Instagram** > **API setup with Instagram login**.
+3. App roles > Roles (or Instagram testers): add your Instagram account and accept the invite in Instagram
+   (Settings > Website permissions / Apps and websites > Tester invites). In development mode this is enough for your own account; no App Review needed.
+4. Instagram > API setup with Instagram login > **Business login settings**: add the OAuth redirect URI
+   `https://YOUR-SITE/api/connect/instagram/callback`
+5. Copy the **Instagram app ID** and **Instagram app secret** (shown on the same API setup page; they are not always the same as the main Meta app ID).
+6. Netlify variables: `IG_APP_ID`, `IG_APP_SECRET`. Redeploy.
+7. Open `https://YOUR-SITE/dashboard.html`, enter your key, click the **Instagram** icon > **Connect Instagram**, accept all permissions.
+   The token lasts 60 days and is refreshed automatically.
+
+Limits: 100 API posts per 24 hours. Video must be a public direct link (MP4/MOV, H.264 video, AAC audio). Reels up to 15 minutes.
+
+## 4. TikTok
+1. https://developers.tiktok.com > Manage apps > Connect an app.
+2. Add products **Login Kit** and **Content Posting API** (turn on **Direct Post**). Add **Display API** if it is offered separately.
+3. Scopes: `user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list`, `video.publish`, `video.upload`.
+4. Login Kit > Redirect URI: `https://YOUR-SITE/api/connect/tiktok/callback`
+5. While the app is unaudited, use Sandbox / add your TikTok account as a target user so you can log in.
+6. Netlify variables: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`. Redeploy.
+7. Dashboard > **TikTok** icon > **Connect TikTok**.
+
+Important: until TikTok audits your app, every post is forced to **private** (`SELF_ONLY`). After the audit passes, set
+`TIKTOK_DEFAULT_PRIVACY=PUBLIC_TO_EVERYONE` so auto cross-posts go public. Apply for the audit in the developer portal
+(Content Posting API > audit). TikTok has no comments API, so the dashboard shows no TikTok comments.
+
+Optional: `TIKTOK_PULL_FROM_URL=true` makes TikTok download the video itself, but only after you verify your video host domain in the portal.
+Default is to upload the file from the server, which needs no verification.
+
+## 5. Video links (needed for Instagram and TikTok)
+Both platforms take a public direct https link to the MP4. Google Drive/Dropbox share pages do not work.
+Use storage that gives a plain file URL (Cloudflare R2, Supabase Storage, S3, Bunny, GitHub release asset).
+When the AI cross-posts, it uses the same `videoUrl` it gives to `upload_short`.
+
+## 6. Test
+Ask your AI (connected to the MCP link):
+1. `check_social_setup` should show both accounts as ok.
+2. `ig_post` a private-ish test reel scheduled 5 minutes ahead, then `queue_list`, then wait and `queue_get`.
+3. `upload_short` with a `publishAt` 10 minutes ahead: check that YouTube, Instagram and TikTok all show the same schedule.
+
+## How cross-posting works
+`upload_short` uploads to YouTube, then queues the same video on Instagram (reel) and TikTok.
+Caption = title + blank line + description + blank line + tags as hashtags (max 2200 characters).
+Schedule: same `publishAt`, or immediately if none. Not cross-posted: private/unlisted YouTube uploads with no schedule.
+Turn off per upload with `crossPost: false`, or choose platforms with `crossPostTo: ["instagram"]`.
+A failure on Instagram or TikTok never undoes the YouTube upload; the AI is told what happened.
+
+## Troubleshooting
+| Problem | Fix |
+|---|---|
+| Connect button says redirect URI mismatch | The URI registered in Meta/TikTok must equal `SITE_URL` + `/api/connect/<platform>/callback` exactly |
+| "Could not start the publisher" | Set `SITE_URL`, redeploy |
+| Post stays "scheduled" | Check Netlify > Functions > scheduler logs; the function runs every minute |
+| Instagram "media could not be processed" | Link must be a direct MP4/MOV file; H.264 + AAC |
+| TikTok "privacy not allowed" | Use `SELF_ONLY` until the app is audited; `tt_creator_info` lists what is allowed |
+| Dashboard shows an error for one platform | Click the icon > Reconnect |

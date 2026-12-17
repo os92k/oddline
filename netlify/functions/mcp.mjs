@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { registerSocialTools, crossPost, crossPostFields } from "../lib/social-tools.mjs";
 
 export const config = { path: "/mcp/:secret" };
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -452,18 +453,21 @@ const wrap = (fn) => async (args) => {
   }
 };
 
-function buildServer() {
-  const server = new McpServer({ name: "oddline-youtube", version: "3.0.0" });
+function buildServer(origin) {
+  const server = new McpServer({ name: "oddline", version: "4.0.0" });
+  registerSocialTools(server, wrap, origin);
 
   server.registerTool(
     "upload_short",
     {
       description:
         "Upload a vertical or square video (up to 3 minutes) from a direct https link. " +
-        "Pass publishAt to schedule it. Confirm title, privacy and schedule with the user before calling.",
-      inputSchema: { videoUrl: z.string().url(), ...details },
+        "Pass publishAt to schedule it. By default the same video is ALSO posted to Instagram (reel) and TikTok with the same title, description and tags, " +
+        "live or at the same scheduled time (private/unlisted uploads without a schedule are not cross-posted). " +
+        "Confirm title, privacy and schedule with the user before calling.",
+      inputSchema: { videoUrl: z.string().url(), ...details, ...crossPostFields },
     },
-    wrap(uploadFromLink),
+    wrap(async (a) => (await uploadFromLink(a)) + (await crossPost(origin, a))),
   );
 
   server.registerTool(
@@ -471,10 +475,14 @@ function buildServer() {
     {
       description:
         "For an MP4 attached in chat: returns a one-time YouTube upload URL. " +
-        "Then send the file with: curl -X PUT -H 'Content-Type: video/mp4' --data-binary @FILE 'URL'",
-      inputSchema: { sizeBytes: z.number().int().positive(), ...details },
+        "Then send the file with: curl -X PUT -H 'Content-Type: video/mp4' --data-binary @FILE 'URL'. " +
+        "To also post it to Instagram and TikTok (same caption, tags, schedule) pass videoUrl: a public https link to the same video, because those platforms need a link. Without it only YouTube gets the video.",
+      inputSchema: { sizeBytes: z.number().int().positive(), videoUrl: z.string().url().optional(), ...details, ...crossPostFields },
     },
-    wrap((args) => createSession(args, "video/mp4", args.sizeBytes)),
+    wrap(async (args) => {
+      const url = await createSession(args, "video/mp4", args.sizeBytes);
+      return url + (args.videoUrl ? await crossPost(origin, args) : "");
+    }),
   );
 
   server.registerTool(
@@ -669,6 +677,6 @@ export default async (req, context) => {
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  await buildServer().connect(transport);
+  await buildServer(new URL(req.url).origin).connect(transport);
   return transport.handleRequest(req);
 };
