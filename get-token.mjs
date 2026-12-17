@@ -4,7 +4,13 @@ const [id, secret] = process.argv.slice(2);
 const redirect = "http://127.0.0.1:5555";
 const url = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
   client_id: id, redirect_uri: redirect, response_type: "code",
-  scope: "https://www.googleapis.com/auth/youtube.upload",
+  scope: [
+    "https://www.googleapis.com/auth/youtube",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+    "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
+  ].join(" "),
   access_type: "offline", prompt: "consent",
 });
 const server = http.createServer(async (req, res) => {
