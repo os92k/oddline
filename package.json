@@ -1,5 +1,5 @@
 {
-  "name": "youtube-shorts-mcp",
+  "name": "oddline-youtube-mcp",
   "private": true,
   "type": "module",
   "dependencies": { "@modelcontextprotocol/sdk": "^1.25.0", "zod": "^3.25.0" }

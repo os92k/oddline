@@ -17,11 +17,36 @@ const details = {
   privacy: z.enum(["private", "unlisted", "public"]).default("private"),
   madeForKids: z.boolean(),
   aiGenerated: z.boolean().describe("Realistic altered or AI-generated content"),
+  publishAt: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe(
+      "Schedule: ISO 8601 time to go public, e.g. 2026-12-20T18:00:00+03:00. " +
+        "The video is uploaded as private and YouTube publishes it at that time.",
+    ),
+  categoryId: z.string().default("22").describe("YouTube category id. 22 = People & Blogs, 24 = Entertainment, 27 = Education"),
 };
+
+// A scheduled video must be private until its publish time.
+function statusFor({ privacy, madeForKids, aiGenerated, publishAt }) {
+  if (publishAt && new Date(publishAt) <= new Date()) throw new Error("publishAt must be in the future");
+  return {
+    privacyStatus: publishAt ? "private" : privacy,
+    ...(publishAt ? { publishAt: new Date(publishAt).toISOString() } : {}),
+    ...(madeForKids !== undefined ? { selfDeclaredMadeForKids: madeForKids } : {}),
+    ...(aiGenerated !== undefined ? { containsSyntheticMedia: aiGenerated } : {}),
+  };
+}
 
 // ---------- auth + API helpers ----------
 
+let cachedToken = null;
 async function accessToken() {
+  if (cachedToken && cachedToken.expires > Date.now() + 60_000) return cachedToken.value;
+  for (const k of ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]) {
+    if (!process.env[k]) throw new Error(`Missing environment variable ${k} in Netlify`);
+  }
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -32,7 +57,14 @@ async function accessToken() {
     }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(`Google sign-in failed: ${data.error_description || data.error}`);
+  if (!res.ok) {
+    const hint =
+      data.error === "invalid_grant"
+        ? " (Refresh token expired or revoked. If the OAuth consent screen is still in Testing, tokens die after 7 days: publish the app, re-run get-token.mjs and update YT_REFRESH_TOKEN.)"
+        : "";
+    throw new Error(`Google sign-in failed: ${data.error_description || data.error}${hint}`);
+  }
+  cachedToken = { value: data.access_token, expires: Date.now() + (data.expires_in || 3600) * 1000 };
   return data.access_token;
 }
 
@@ -80,7 +112,7 @@ const json = (v) => JSON.stringify(v, null, 2);
 // ---------- uploads ----------
 
 async function createSession(info, type, size) {
-  const { title, description, tags, privacy, madeForKids, aiGenerated } = info;
+  const { title, description, tags, categoryId } = info;
   const res = await fetch(UPLOAD_URL, {
     method: "POST",
     headers: {
@@ -90,12 +122,8 @@ async function createSession(info, type, size) {
       "X-Upload-Content-Length": String(size),
     },
     body: JSON.stringify({
-      snippet: { title, description, tags, categoryId: "22" },
-      status: {
-        privacyStatus: privacy,
-        selfDeclaredMadeForKids: madeForKids,
-        containsSyntheticMedia: aiGenerated,
-      },
+      snippet: { title, description, tags, categoryId: categoryId || "22" },
+      status: statusFor(info),
     }),
   });
   if (!res.ok) throw new Error(`YouTube rejected the upload: ${await res.text()}`);
@@ -104,6 +132,7 @@ async function createSession(info, type, size) {
 
 async function uploadFromLink(args) {
   if (!args.videoUrl.startsWith("https://")) throw new Error("videoUrl must use https");
+  statusFor(args); // fail fast on a bad schedule before downloading
   const video = await fetch(args.videoUrl);
   if (!video.ok) throw new Error(`Could not download video (${video.status})`);
   const type = video.headers.get("content-type") || "video/mp4";
@@ -116,7 +145,13 @@ async function uploadFromLink(args) {
   const done = await fetch(session, { method: "PUT", headers: { "Content-Type": type }, body: bytes });
   const result = await done.json();
   if (!done.ok) throw new Error(`Upload failed: ${JSON.stringify(result)}`);
-  return `Uploaded as ${args.privacy}: https://youtube.com/shorts/${result.id} (video id: ${result.id})`;
+  const when = args.publishAt ? `private, scheduled to go public at ${args.publishAt}` : args.privacy;
+  return (
+    `Uploaded (${when}): https://youtube.com/shorts/${result.id} (video id: ${result.id})` +
+    (result.status?.privacyStatus && result.status.privacyStatus !== (args.publishAt ? "private" : args.privacy)
+      ? `\nNote: YouTube set privacy to ${result.status.privacyStatus}. Uploads from an unaudited API project are locked to private.`
+      : "")
+  );
 }
 
 // ---------- channel + videos ----------
@@ -157,6 +192,7 @@ async function videoStatus({ videoId }) {
     publishedAt: v.snippet.publishedAt,
     duration: v.contentDetails?.duration,
     privacyStatus: v.status.privacyStatus,
+    scheduledPublishAt: v.status.publishAt || null,
     uploadStatus: v.status.uploadStatus,
     rejectionReason: v.status.rejectionReason,
     failureReason: v.status.failureReason,
@@ -186,6 +222,7 @@ async function listVideos({ maxResults, pageToken }) {
       title: v.snippet.title,
       publishedAt: v.snippet.publishedAt,
       privacyStatus: v.status.privacyStatus,
+      scheduledPublishAt: v.status.publishAt || null,
       duration: v.contentDetails?.duration,
       views: v.statistics?.viewCount,
       likes: v.statistics?.likeCount,
@@ -195,7 +232,7 @@ async function listVideos({ maxResults, pageToken }) {
 }
 
 async function updateVideo(args) {
-  const { videoId, title, description, tags, privacy, madeForKids } = args;
+  const { videoId, title, description, tags, privacy, madeForKids, publishAt, cancelSchedule, categoryId } = args;
   const cur = await api(`${YT}/videos`, { params: { part: "snippet,status", id: videoId } });
   const v = cur.items?.[0];
   if (!v) throw new Error("Video not found (or it belongs to another channel)");
@@ -203,24 +240,145 @@ async function updateVideo(args) {
     title: title ?? v.snippet.title,
     description: description ?? v.snippet.description,
     tags: tags ?? v.snippet.tags ?? [],
-    categoryId: v.snippet.categoryId,
+    categoryId: categoryId ?? v.snippet.categoryId,
   };
   const status = {
     privacyStatus: privacy ?? v.status.privacyStatus,
     selfDeclaredMadeForKids: madeForKids ?? v.status.selfDeclaredMadeForKids,
   };
+  if (publishAt) {
+    if (v.status.privacyStatus === "public") throw new Error("Only a private video that was never published can be scheduled");
+    if (new Date(publishAt) <= new Date()) throw new Error("publishAt must be in the future");
+    status.privacyStatus = "private";
+    status.publishAt = new Date(publishAt).toISOString();
+  } else if (v.status.publishAt && !cancelSchedule && status.privacyStatus === "private") {
+    status.publishAt = v.status.publishAt; // keep the existing schedule
+  }
   await api(`${YT}/videos`, {
     method: "PUT",
     params: { part: "snippet,status" },
     body: { id: videoId, snippet, status },
   });
-  return `Updated ${videoId}: "${snippet.title}" (${status.privacyStatus})`;
+  const sched = status.publishAt ? `, goes public at ${status.publishAt}` : "";
+  return `Updated ${videoId}: "${snippet.title}" (${status.privacyStatus}${sched})`;
 }
 
 async function deleteVideo({ videoId, confirm }) {
   if (confirm !== true) throw new Error("Set confirm to true. Deleting a video cannot be undone.");
   await api(`${YT}/videos`, { method: "DELETE", params: { id: videoId } });
   return `Deleted video ${videoId}`;
+}
+
+async function listScheduled() {
+  const all = [];
+  let pageToken;
+  const ch = await api(`${YT}/channels`, { params: { part: "contentDetails", mine: true } });
+  const uploads = ch.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+  for (let i = 0; i < 4; i++) {
+    const page = await api(`${YT}/playlistItems`, {
+      params: { part: "contentDetails", playlistId: uploads, maxResults: 50, pageToken },
+    });
+    const ids = (page.items || []).map((x) => x.contentDetails.videoId);
+    if (ids.length) {
+      const vids = await api(`${YT}/videos`, { params: { part: "snippet,status", id: ids.join(",") } });
+      for (const v of vids.items || []) {
+        if (v.status.publishAt) all.push({ id: v.id, title: v.snippet.title, publishAt: v.status.publishAt });
+      }
+    }
+    pageToken = page.nextPageToken;
+    if (!pageToken) break;
+  }
+  all.sort((a, b) => a.publishAt.localeCompare(b.publishAt));
+  return json({ scheduled: all });
+}
+
+// ---------- thumbnails ----------
+
+async function setThumbnail({ videoId, imageUrl }) {
+  if (!imageUrl.startsWith("https://")) throw new Error("imageUrl must use https");
+  const img = await fetch(imageUrl);
+  if (!img.ok) throw new Error(`Could not download image (${img.status})`);
+  const type = img.headers.get("content-type") || "image/jpeg";
+  if (!/image\/(jpeg|png)/.test(type)) throw new Error(`Thumbnail must be JPEG or PNG (got ${type})`);
+  const bytes = await img.arrayBuffer();
+  if (bytes.byteLength > 2 * 1024 * 1024) throw new Error("Thumbnail must be under 2 MB");
+  const res = await fetch(
+    `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`,
+    { method: "POST", headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": type }, body: bytes },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(explain(res.status, data) + " (Custom thumbnails need a phone-verified channel.)");
+  return `Thumbnail set for ${videoId}`;
+}
+
+// ---------- playlists ----------
+
+async function listPlaylists({ maxResults, pageToken }) {
+  const data = await api(`${YT}/playlists`, {
+    params: { part: "snippet,status,contentDetails", mine: true, maxResults, pageToken },
+  });
+  return json({
+    nextPageToken: data.nextPageToken || null,
+    playlists: (data.items || []).map((p) => ({
+      id: p.id,
+      title: p.snippet.title,
+      privacyStatus: p.status?.privacyStatus,
+      videoCount: p.contentDetails?.itemCount,
+    })),
+  });
+}
+
+async function createPlaylist({ title, description, privacy }) {
+  const data = await api(`${YT}/playlists`, {
+    method: "POST",
+    params: { part: "snippet,status" },
+    body: { snippet: { title, description }, status: { privacyStatus: privacy } },
+  });
+  return `Created playlist "${title}" (id: ${data.id})`;
+}
+
+async function addToPlaylist({ playlistId, videoId }) {
+  const data = await api(`${YT}/playlistItems`, {
+    method: "POST",
+    params: { part: "snippet" },
+    body: { snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } } },
+  });
+  return `Added ${videoId} to playlist ${playlistId} (item id: ${data.id})`;
+}
+
+// ---------- setup check ----------
+
+const WANTED_SCOPES = [
+  "https://www.googleapis.com/auth/youtube",
+  "https://www.googleapis.com/auth/youtube.force-ssl",
+  "https://www.googleapis.com/auth/youtube.upload",
+  "https://www.googleapis.com/auth/yt-analytics.readonly",
+  "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
+];
+
+async function checkSetup() {
+  const token = await accessToken();
+  const info = await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${token}`)).json();
+  const granted = (info.scope || "").split(" ");
+  const out = {
+    googleSignIn: "ok",
+    missingScopes: WANTED_SCOPES.filter((s) => !granted.includes(s)),
+  };
+  try {
+    const c = (await api(`${YT}/channels`, { params: { part: "snippet", mine: true } })).items?.[0];
+    out.youtubeDataApi = "ok";
+    out.channel = c ? `${c.snippet.title} (${c.id})` : "NO CHANNEL on this Google account - pick the Oddline channel when signing in";
+  } catch (e) {
+    out.youtubeDataApi = e.message;
+  }
+  try {
+    const d = iso(new Date(Date.now() - 7 * 86400000));
+    await api(YT_ANALYTICS, { params: { ids: "channel==MINE", startDate: d, endDate: d, metrics: "views" } });
+    out.youtubeAnalyticsApi = "ok";
+  } catch (e) {
+    out.youtubeAnalyticsApi = e.message;
+  }
+  return json(out);
 }
 
 // ---------- analytics ----------
@@ -295,14 +453,14 @@ const wrap = (fn) => async (args) => {
 };
 
 function buildServer() {
-  const server = new McpServer({ name: "youtube-shorts", version: "2.0.0" });
+  const server = new McpServer({ name: "oddline-youtube", version: "3.0.0" });
 
   server.registerTool(
     "upload_short",
     {
       description:
         "Upload a vertical or square video (up to 3 minutes) from a direct https link. " +
-        "Confirm title and privacy with the user before calling.",
+        "Pass publishAt to schedule it. Confirm title, privacy and schedule with the user before calling.",
       inputSchema: { videoUrl: z.string().url(), ...details },
     },
     wrap(uploadFromLink),
@@ -317,6 +475,65 @@ function buildServer() {
       inputSchema: { sizeBytes: z.number().int().positive(), ...details },
     },
     wrap((args) => createSession(args, "video/mp4", args.sizeBytes)),
+  );
+
+  server.registerTool(
+    "check_setup",
+    {
+      description:
+        "Health check: confirms Google sign-in works, which channel is connected, that the YouTube Data and Analytics APIs are enabled, and lists any missing permissions.",
+      inputSchema: {},
+    },
+    wrap(checkSetup),
+  );
+
+  server.registerTool(
+    "list_scheduled",
+    {
+      description: "List videos that are scheduled to go public, soonest first (checks the latest 200 uploads).",
+      inputSchema: {},
+    },
+    wrap(listScheduled),
+  );
+
+  server.registerTool(
+    "set_thumbnail",
+    {
+      description: "Set a custom thumbnail from a direct https link to a JPEG or PNG under 2 MB (1280x720 recommended).",
+      inputSchema: { videoId: z.string(), imageUrl: z.string().url() },
+    },
+    wrap(setThumbnail),
+  );
+
+  server.registerTool(
+    "list_playlists",
+    {
+      description: "List the channel's playlists with their ids and video counts.",
+      inputSchema: { maxResults: z.number().int().min(1).max(50).default(25), pageToken: z.string().optional() },
+    },
+    wrap(listPlaylists),
+  );
+
+  server.registerTool(
+    "create_playlist",
+    {
+      description: "Create a playlist on the channel.",
+      inputSchema: {
+        title: z.string().min(1).max(150),
+        description: z.string().max(5000).default(""),
+        privacy: z.enum(["private", "unlisted", "public"]).default("public"),
+      },
+    },
+    wrap(createPlaylist),
+  );
+
+  server.registerTool(
+    "add_to_playlist",
+    {
+      description: "Add a video to one of the channel's playlists.",
+      inputSchema: { playlistId: z.string(), videoId: z.string() },
+    },
+    wrap(addToPlaylist),
   );
 
   server.registerTool(
@@ -357,7 +574,8 @@ function buildServer() {
     "update_video",
     {
       description:
-        "Change a video's title, description, tags, privacy or made-for-kids setting. Only the fields you pass are changed. " +
+        "Change a video's title, description, tags, privacy, category or made-for-kids setting, or schedule / reschedule / cancel " +
+        "its publish time (publishAt). Only the fields you pass are changed. " +
         "Confirm with the user before making a video public.",
       inputSchema: {
         videoId: z.string(),
@@ -366,6 +584,9 @@ function buildServer() {
         tags: z.array(z.string()).optional(),
         privacy: z.enum(["private", "unlisted", "public"]).optional(),
         madeForKids: z.boolean().optional(),
+        categoryId: z.string().optional(),
+        publishAt: details.publishAt,
+        cancelSchedule: z.boolean().optional().describe("Remove an existing scheduled publish time"),
       },
     },
     wrap(updateVideo),
@@ -389,7 +610,9 @@ function buildServer() {
         "YouTube Analytics report for the channel (or one video via videoId). Defaults to the last 28 days. " +
         "metrics is a comma-separated list, e.g. views,estimatedMinutesWatched,averageViewDuration,subscribersGained,likes,comments,shares. " +
         "dimensions is optional, e.g. day, video, country, insightTrafficSourceType, deviceType. " +
-        "For a per-video ranking use dimensions=video with sort=-views. Dates are YYYY-MM-DD.",
+        "For a per-video ranking use dimensions=video with sort=-views. " +
+        "Audience retention: videoId + dimensions=elapsedVideoTimeRatio + metrics=audienceWatchRatio,relativeRetentionPerformance. " +
+        "Shorts vs long-form: dimensions=creatorContentType. Revenue (if monetized): estimatedRevenue,cpm. Dates are YYYY-MM-DD.",
       inputSchema: {
         metrics: z.string().default("views,estimatedMinutesWatched,averageViewDuration,subscribersGained"),
         dimensions: z.string().optional(),
