@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ODDLINE · Live dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#15171A; --s1:#1B1D21; --s2:#24262B; --s3:#292B32;
+    --ink:#EBE7DB; --ink2:#9C988E; --lilac:#B988D5; --plum:#755789; --pale:#DCC4EA;
+    --lime:#C9F039; --orange:#E07A4F; --sage:#B5D46A;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:24px}
+  .logo{font-weight:700;letter-spacing:.08em;color:var(--lilac);font-size:20px}
+  .chan{color:var(--ink2)}
+  .spacer{flex:1}
+  .live{display:flex;align-items:center;gap:8px;color:var(--ink2);font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--sage);box-shadow:0 0 0 0 rgba(181,212,106,.6);animation:pulse 2s infinite}
+  .dot.err{background:var(--orange);animation:none}
+  @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(181,212,106,0)}100%{box-shadow:0 0 0 0 rgba(181,212,106,0)}}
+  button{font:inherit;color:var(--ink);background:var(--s2);border:1px solid var(--s3);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button:hover{background:var(--s3)}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+  .tile{background:var(--s1);border:1px solid var(--s2);border-radius:14px;padding:16px 18px}
+  .tile .k{color:var(--ink2);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .tile .v{font-size:32px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+  .tile .sub{color:var(--ink2);font-size:12px;margin-top:2px}
+  .tile.hero{border-color:var(--plum)}
+  .tile.hero .v{color:var(--pale)}
+  .pos{color:var(--sage)}
+  .card{background:var(--s1);border:1px solid var(--s2);border-radius:14px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 4px;font-weight:600}
+  .card .note{color:var(--ink2);font-size:12px;margin:0 0 12px}
+  .chart{position:relative;height:160px}
+  .chart svg{width:100%;height:100%;display:block;overflow:visible}
+  .tip{position:absolute;pointer-events:none;background:var(--s3);border:1px solid var(--plum);border-radius:8px;padding:6px 10px;font-size:12px;white-space:nowrap;transform:translate(-50%,-110%);display:none}
+  .grid2{display:grid;grid-template-columns:1fr;gap:16px}
+  table{width:100%;border-collapse:collapse}
+  th{color:var(--ink2);font-weight:500;font-size:12px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--s3);white-space:nowrap}
+  th.n,td.n{text-align:right;font-variant-numeric:tabular-nums}
+  td{padding:10px;border-bottom:1px solid var(--s2);vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  .vid{display:flex;align-items:center;gap:12px;min-width:240px}
+  .vid img{width:40px;height:56px;object-fit:cover;border-radius:6px;background:var(--s2);flex:none}
+  .vid a{color:var(--ink);text-decoration:none;font-weight:500}
+  .vid a:hover{color:var(--pale)}
+  .meta{color:var(--ink2);font-size:12px}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;background:var(--s2);color:var(--ink);white-space:nowrap}
+  .chip i{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .d{font-size:12px;color:var(--sage)}
+  .d.zero{color:var(--ink2)}
+  .countdown{font-weight:600;color:var(--lime);font-variant-numeric:tabular-nums}
+  .empty{color:var(--ink2);padding:14px 10px}
+  .scroll{overflow-x:auto}
+  #gate{max-width:420px;margin:12vh auto;background:var(--s1);border:1px solid var(--s2);border-radius:14px;padding:24px;display:none}
+  #gate input{width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid var(--s3);background:var(--bg);color:var(--ink);margin:12px 0}
+  #gate .go{background:var(--lime);color:var(--bg);border:0;font-weight:600}
+  .err{color:var(--orange)}
+  footer{color:var(--ink2);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<div id="gate">
+  <div class="logo">ODDLINE</div>
+  <p class="meta">Enter your dashboard key (the same secret as your MCP link).</p>
+  <input id="keyIn" type="password" autocomplete="off" placeholder="Dashboard key">
+  <button class="go" id="keyGo">Open dashboard</button>
+  <p class="err" id="gateErr"></p>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <header>
+    <div class="logo">ODDLINE</div>
+    <div class="chan" id="chan"></div>
+    <div class="spacer"></div>
+    <div class="live"><span class="dot" id="dot"></span><span id="status">Loading…</span></div>
+    <button id="refresh">Refresh</button>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <h2>Channel views · last 48 hours</h2>
+    <p class="note" id="chartNote"></p>
+    <div class="chart" id="chart"><svg id="svg" aria-label="Channel views over the last 48 hours"></svg><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Scheduled</h2>
+    <p class="note">Private until their publish time, then YouTube makes them public.</p>
+    <div class="scroll"><table><thead><tr><th>Video</th><th>Goes public</th><th>In</th></tr></thead><tbody id="sched"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Videos</h2>
+    <p class="note">Totals since upload. The small green number is what each video earned in the last 48 hours.</p>
+    <div class="scroll"><table><thead><tr><th>Video</th><th>Status</th><th class="n">Views</th><th class="n">Likes</th><th class="n">Comments</th></tr></thead><tbody id="vids"></tbody></table></div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const API = "/api/dashboard";
+const REFRESH_MS = 60_000;
+const fmt = new Intl.NumberFormat("en");
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let key = null, data = null, timer = null;
+
+function getKey(){
+  const h = new URLSearchParams(location.hash.slice(1)).get("key");
+  if (h){ try{ localStorage.setItem("oddlineKey", h) }catch{} history.replaceState(null,"",location.pathname); return h; }
+  try{ return localStorage.getItem("oddlineKey") }catch{ return null }
+}
+function showGate(msg){
+  document.getElementById("app").hidden = true;
+  document.getElementById("gate").style.display = "block";
+  document.getElementById("gateErr").textContent = msg || "";
+}
+document.getElementById("keyGo").onclick = () => {
+  key = document.getElementById("keyIn").value.trim();
+  try{ localStorage.setItem("oddlineKey", key) }catch{}
+  load();
+};
+document.getElementById("refresh").onclick = () => load();
+
+async function load(){
+  if (!key) return showGate();
+  setStatus("Updating…");
+  try{
+    const r = await fetch(API, { headers: { "x-dashboard-key": key }, cache: "no-store" });
+    if (r.status === 404){ try{ localStorage.removeItem("oddlineKey") }catch{}; key = null; return showGate("That key didn't work."); }
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    data = j;
+    document.getElementById("gate").style.display = "none";
+    document.getElementById("app").hidden = false;
+    render();
+    setStatus("Live · updated " + timeStr(new Date(data.updatedAt)));
+  }catch(e){
+    setStatus("Couldn't update: " + e.message, true);
+  }
+  clearTimeout(timer); timer = setTimeout(load, REFRESH_MS);
+}
+function setStatus(t, err){
+  document.getElementById("status").textContent = t;
+  document.getElementById("dot").classList.toggle("err", !!err);
+}
+const timeStr = d => d.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"});
+const dateStr = d => d.toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const signed = n => (n > 0 ? "+" : "") + fmt.format(n);
+
+function render(){
+  const c = data.channel, t = data.totals48h, w = data.window;
+  document.getElementById("chan").textContent = (c.handle || c.title) + " · " + fmt.format(c.videoCount) + " videos";
+  const partial = w.coverageHours < 47;
+  const subsSub = t.subscribers == null ? "tracking just started" : partial ? `tracked for ${w.coverageHours} h so far` : "last 48 hours";
+  const tiles = [
+    { k:"Subscribers", v:fmt.format(c.subscribers), sub:"total", hero:true },
+    { k:"New subscribers", v:t.subscribers == null ? "—" : signed(t.subscribers), sub:subsSub, pos:t.subscribers > 0 },
+    { k:"Views · 48 h", v:signed(t.views), sub:fmt.format(c.views) + " all time", pos:t.views > 0 },
+    { k:"Likes · 48 h", v:signed(t.likes), sub:"across all videos", pos:t.likes > 0 },
+    { k:"Comments · 48 h", v:signed(t.comments), sub:"across all videos", pos:t.comments > 0 },
+    { k:"Scheduled", v:fmt.format(data.counts.scheduled), sub:`${data.counts.posted} posted · ${data.counts.unlisted + data.counts.private} hidden` },
+  ];
+  document.getElementById("tiles").innerHTML = tiles.map(x =>
+    `<div class="tile${x.hero?" hero":""}"><div class="k">${x.k}</div><div class="v${x.pos?" pos":""}">${x.v}</div><div class="sub">${x.sub}</div></div>`).join("");
+
+  // Scheduled
+  const sched = data.videos.filter(v => v.status === "scheduled").sort((a,b) => a.publishAt.localeCompare(b.publishAt));
+  document.getElementById("sched").innerHTML = sched.length ? sched.map(v =>
+    `<tr><td>${vidCell(v)}</td><td>${dateStr(new Date(v.publishAt))}</td><td class="countdown" data-at="${v.publishAt}"></td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">Nothing scheduled.</td></tr>`;
+
+  // All videos except scheduled, newest first
+  const order = { posted:0, unlisted:1, private:2 };
+  const vids = data.videos.filter(v => v.status !== "scheduled")
+    .sort((a,b) => (order[a.status]-order[b.status]) || b.publishedAt.localeCompare(a.publishedAt));
+  document.getElementById("vids").innerHTML = vids.length ? vids.map(v => `<tr>
+      <td>${vidCell(v)}</td><td>${chip(v.status)}</td>
+      ${["views","likes","comments"].map(k => `<td class="n">${fmt.format(v[k])}${delta(v, k)}</td>`).join("")}
+    </tr>`).join("") : `<tr><td colspan="5" class="empty">No videos yet.</td></tr>`;
+
+  drawChart();
+  document.getElementById("foot").textContent =
+    `Times shown in ${tz}. Numbers come straight from YouTube and refresh every minute; 48-hour changes come from hourly snapshots` +
+    (w.baselineAt ? ` (baseline ${dateStr(new Date(w.baselineAt))}).` : ".");
+  tick();
+}
+function vidCell(v){
+  const url = `https://youtube.com/shorts/${v.id}`;
+  const when = v.status === "scheduled" ? "Uploaded " + dateStr(new Date(v.publishedAt)) : dateStr(new Date(v.publishedAt));
+  return `<div class="vid">${v.thumbnail?`<img src="${esc(v.thumbnail)}" alt="">`:"<img alt=''>"}<div><a href="${url}" target="_blank" rel="noopener">${esc(v.title)}</a><div class="meta">${when}</div></div></div>`;
+}
+function chip(s){
+  const map = { posted:["Posted","var(--sage)"], unlisted:["Unlisted","var(--ink2)"], private:["Private","var(--orange)"], scheduled:["Scheduled","var(--lime)"] };
+  const [label, col] = map[s] || [s, "var(--ink2)"];
+  return `<span class="chip"><i style="background:${col}"></i>${label}</span>`;
+}
+function delta(v, k){
+  if (!v.delta48h) return "";
+  const n = v.delta48h[k];
+  return `<div class="d${n ? "" : " zero"}">${n ? signed(n) : "±0"} · 48 h</div>`;
+}
+function tick(){
+  document.querySelectorAll("[data-at]").forEach(el => {
+    let s = Math.max(0, Math.floor((new Date(el.dataset.at) - Date.now())/1000));
+    if (s === 0){ el.textContent = "going live…"; return; }
+    const d = Math.floor(s/86400); s%=86400; const h = Math.floor(s/3600); s%=3600; const m = Math.floor(s/60); s%=60;
+    el.textContent = (d? d+"d ":"") + String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+  });
+}
+setInterval(tick, 1000);
+
+// ---- 48-hour views line (single series, crosshair tooltip) ----
+function drawChart(){
+  const svg = document.getElementById("svg"), box = document.getElementById("chart"), tip = document.getElementById("tip");
+  const pts = data.series;
+  const W = box.clientWidth, H = box.clientHeight, padL = 52, padR = 12, padT = 10, padB = 24;
+  const note = document.getElementById("chartNote");
+  if (pts.length < 2){
+    svg.innerHTML = ""; note.textContent = "The tracker saves a point every hour. The line appears after the next snapshot.";
+    return;
+  }
+  note.textContent = `Total channel views, one point per hourly snapshot. Covering ${data.window.coverageHours} of 48 hours so far.`;
+  const t0 = Date.now() - 48*3600e3, t1 = Date.now();
+  const vs = pts.map(p => p.views), vmin = Math.min(...vs), vmax = Math.max(...vs);
+  const lo = Math.max(0, vmin - (vmax - vmin) * 0.1 - 1), hi = vmax + (vmax - vmin) * 0.1 + 1;
+  const x = t => padL + (Math.max(t, t0) - t0) / (t1 - t0) * (W - padL - padR);
+  const y = v => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+  const grid = [0, .5, 1].map(f => { const v = lo + (hi - lo) * f; return `<line x1="${padL}" x2="${W-padR}" y1="${y(v)}" y2="${y(v)}" stroke="#24262B"/><text x="${padL-8}" y="${y(v)+4}" fill="#9C988E" font-size="11" text-anchor="end">${fmt.format(Math.round(v))}</text>`; }).join("");
+  const xt = [48, 24, 0].map(hh => { const t = t1 - hh*3600e3; return `<text x="${x(t)}" y="${H-6}" fill="#9C988E" font-size="11" text-anchor="${hh===48?"start":hh===0?"end":"middle"}">${hh?hh+" h ago":"now"}</text>`; }).join("");
+  const line = pts.map((p,i) => (i?"L":"M") + x(p.t).toFixed(1) + " " + y(p.views).toFixed(1)).join(" ");
+  const area = line + ` L ${x(pts.at(-1).t)} ${H-padB} L ${x(pts[0].t)} ${H-padB} Z`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `${grid}${xt}
+    <path d="${area}" fill="#B988D5" fill-opacity=".12"/>
+    <path d="${line}" fill="none" stroke="#B988D5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(pts.at(-1).t)}" cy="${y(pts.at(-1).views)}" r="4" fill="#B988D5" stroke="#1B1D21" stroke-width="2"/>
+    <line id="cross" y1="${padT}" y2="${H-padB}" stroke="#9C988E" stroke-dasharray="3 3" visibility="hidden"/>
+    <circle id="hot" r="5" fill="#DCC4EA" stroke="#1B1D21" stroke-width="2" visibility="hidden"/>
+    <rect x="${padL}" y="0" width="${W-padL-padR}" height="${H}" fill="transparent" id="hit"/>`;
+  const hit = svg.querySelector("#hit"), cross = svg.querySelector("#cross"), hot = svg.querySelector("#hot");
+  hit.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), mx = e.clientX - r.left;
+    let best = pts[0]; for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
+    cross.setAttribute("x1", x(best.t)); cross.setAttribute("x2", x(best.t)); cross.setAttribute("visibility", "visible");
+    hot.setAttribute("cx", x(best.t)); hot.setAttribute("cy", y(best.views)); hot.setAttribute("visibility", "visible");
+    tip.style.display = "block"; tip.style.left = x(best.t) + "px"; tip.style.top = y(best.views) + "px";
+    tip.innerHTML = `<b>${fmt.format(best.views)}</b> views · ${fmt.format(best.subs)} subs<br><span class="meta">${dateStr(new Date(best.t))}</span>`;
+  };
+  hit.onmouseleave = () => { tip.style.display = "none"; cross.setAttribute("visibility","hidden"); hot.setAttribute("visibility","hidden"); };
+}
+addEventListener("resize", () => data && drawChart());
+
+key = getKey();
+load();
+</script>
+</body>
+</html>
