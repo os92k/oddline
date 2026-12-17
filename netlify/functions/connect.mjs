@@ -3,7 +3,7 @@
 //   GET      /api/connect/<platform>/callback  (the platform redirects here)
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { saveAuth, siteUrl } from "../lib/auth-store.mjs";
-import { IG_SCOPES } from "../lib/instagram.mjs";
+import { IG_SCOPES, IG_UNIFIED, igUnifiedConnect } from "../lib/instagram.mjs";
 import { TT_SCOPES, ttKeys, ttTokenRequest } from "../lib/tiktok.mjs";
 
 export const config = { path: ["/api/connect/:platform/start", "/api/connect/:platform/callback"] };
@@ -37,7 +37,9 @@ export default async (req, context) => {
       let auth;
       if (platform === "instagram") {
         if (!process.env.IG_APP_ID || !process.env.IG_APP_SECRET) throw new Error("Missing IG_APP_ID / IG_APP_SECRET in Netlify environment variables");
-        auth = "https://www.instagram.com/oauth/authorize?" + new URLSearchParams({ client_id: process.env.IG_APP_ID, redirect_uri: redirect, response_type: "code", scope: IG_SCOPES.join(","), state });
+        auth = IG_UNIFIED
+          ? "https://www.facebook.com/v27.0/dialog/oauth?" + new URLSearchParams({ client_id: process.env.IG_APP_ID, config_id: process.env.IG_CONFIG_ID.trim(), redirect_uri: redirect, response_type: "code", override_default_response_type: "true", state })
+          : "https://www.instagram.com/oauth/authorize?" + new URLSearchParams({ client_id: process.env.IG_APP_ID, redirect_uri: redirect, response_type: "code", scope: IG_SCOPES.join(","), state });
       } else {
         auth = "https://www.tiktok.com/v2/auth/authorize/?" + new URLSearchParams({ client_key: ttKeys().key, scope: TT_SCOPES.join(","), response_type: "code", redirect_uri: redirect, state });
       }
@@ -54,7 +56,9 @@ export default async (req, context) => {
   if (!ts || !sig || !safeEq(sig, sign(platform, ts)) || Date.now() - Number(ts) > 15 * 60_000) return page("Link expired", "Start the connection again from the dashboard.", false);
   const code = (url.searchParams.get("code") || "").replace(/#_$/, "");
   try {
-    if (platform === "instagram") {
+    if (platform === "instagram" && IG_UNIFIED) {
+      await igUnifiedConnect(code, redirect);
+    } else if (platform === "instagram") {
       const short = await (await fetch("https://api.instagram.com/oauth/access_token", {
         method: "POST",
         body: new URLSearchParams({ client_id: process.env.IG_APP_ID, client_secret: process.env.IG_APP_SECRET, grant_type: "authorization_code", redirect_uri: redirect, code }),

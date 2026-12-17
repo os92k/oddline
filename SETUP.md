@@ -37,6 +37,15 @@ Requirements: an Instagram **Business or Creator** account (Settings > Account t
 
 Limits: 100 API posts per 24 hours. Video must be a public direct link (MP4/MOV, H.264 video, AAC audio). Reels up to 15 minutes.
 
+### Newer Meta apps: Unified Login
+If the dashboard says Instagram login is not available for your app, do this instead of steps 3-5:
+1. The Instagram account must be Business or Creator and be in your business portfolio.
+2. **API setup with Unified login** > **Create a new configuration** (system user token, expiry Never, Instagram account). Copy the configuration ID.
+3. Register `https://YOUR-SITE/api/connect/instagram/callback` as the redirect URL.
+4. Netlify variables: `IG_CONFIG_ID` (configuration ID), `IG_APP_ID` and `IG_APP_SECRET` (from App settings > Basic). Redeploy, then Connect from the dashboard.
+
+Account insights may be unavailable with this login.
+
 ## 4. TikTok
 1. https://developers.tiktok.com > Manage apps > Connect an app.
 2. Add products **Login Kit** and **Content Posting API** (turn on **Direct Post**). Add **Display API** if it is offered separately.

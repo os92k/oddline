@@ -1,8 +1,10 @@
-// Instagram API (Instagram Login) for a Business / Creator account.
+// Instagram API for a Business / Creator account.
+// Set IG_CONFIG_ID for Meta's Unified Login (newer apps); leave it unset for Instagram Login.
 import { loadAuth, saveAuth } from "./auth-store.mjs";
 
-const V = "v23.0";
-const G = `https://graph.instagram.com/${V}`;
+export const IG_UNIFIED = !!process.env.IG_CONFIG_ID;
+const V = IG_UNIFIED ? "v27.0" : "v23.0";
+const G = `https://graph.${IG_UNIFIED ? "facebook" : "instagram"}.com/${V}`;
 export const IG_SCOPES = [
   "instagram_business_basic",
   "instagram_business_content_publish",
@@ -23,7 +25,8 @@ async function creds() {
   if (!a && process.env.IG_ACCESS_TOKEN) a = { access_token: process.env.IG_ACCESS_TOKEN, expires_at: Date.now() + 45 * DAY };
   if (!a) throw new Error("Instagram is not connected yet. Open the dashboard, pick the Instagram icon and press Connect.");
   // Long-lived tokens last 60 days; refresh once fewer than 10 are left.
-  if (a.expires_at - Date.now() < 10 * DAY) {
+  if (IG_UNIFIED && a.expires_at < Date.now()) throw new Error("Instagram token expired. Reconnect Instagram from the dashboard.");
+  if (!IG_UNIFIED && a.expires_at - Date.now() < 10 * DAY) {
     const r = await fetch(
       `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(a.access_token)}`,
     );
@@ -61,7 +64,10 @@ async function rawGet(url, params, token) {
 
 export async function ig(path, { method = "GET", params = {} } = {}) {
   const a = await creds();
-  const url = `${G}/${path.replace(/^\//, "")}`;
+  let p = path.replace(/^\//, "");
+  // Unified Login tokens belong to a system user, so "me" is not the Instagram account.
+  if (IG_UNIFIED) p = p.replace(/^me(?=\/|$)/, a.user_id);
+  const url = `${G}/${p}`;
   if (method === "GET") return rawGet(url, params, a.access_token);
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v != null && v !== "") body.set(k, String(v));
@@ -81,8 +87,31 @@ export async function igUserId() {
 
 // ---------- reads ----------
 
-export const igAccount = () =>
-  ig("me", { params: { fields: "user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count,biography,website" } });
+export async function igAccount() {
+  const base = "username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website";
+  const d = await ig("me", { params: { fields: IG_UNIFIED ? base : `user_id,account_type,${base}` } });
+  return IG_UNIFIED ? { ...d, user_id: d.id, account_type: "professional" } : d;
+}
+
+// Unified Login: trade the code for a token, then find the Instagram account it can manage.
+export async function igUnifiedConnect(code, redirectUri) {
+  const u = new URL(`${G}/oauth/access_token`);
+  u.search = new URLSearchParams({ client_id: process.env.IG_APP_ID, client_secret: process.env.IG_APP_SECRET, redirect_uri: redirectUri, code });
+  const t = await (await fetch(u)).json();
+  if (!t.access_token) throw new Error(t.error?.message || "Meta did not return a token");
+  const wanted = (process.env.IG_USER_ID || "").trim();
+  let account;
+  if (wanted) account = await rawGet(`${G}/${wanted}`, { fields: "id,username" }, t.access_token);
+  else {
+    const list = (await rawGet(`${G}/me/assigned_instagram_accounts`, { fields: "id,username" }, t.access_token)).data || [];
+    if (!list.length) throw new Error("No Instagram account was shared with the app. Connect again and select it, or set IG_USER_ID in Netlify.");
+    if (list.length > 1) throw new Error("Several accounts found. Set IG_USER_ID in Netlify to one of: " + list.map((x) => `@${x.username} = ${x.id}`).join(", "));
+    account = list[0];
+  }
+  cached = null;
+  const life = t.expires_in ? t.expires_in * 1000 : 3650 * DAY; // no expiry = permanent token
+  await saveAuth("instagram", { access_token: t.access_token, user_id: account.id, username: account.username, expires_at: Date.now() + life });
+}
 
 export const igMedia = ({ limit = 25, after } = {}) =>
   ig("me/media", {
