@@ -229,7 +229,7 @@ function drawChart(){
     svg.innerHTML = ""; note.textContent = "The tracker saves a point every hour. The line appears after the next snapshot.";
     return;
   }
-  note.textContent = `Total channel views, one point per hourly snapshot. Covering ${data.window.coverageHours} of 48 hours so far.`;
+  note.textContent = `Total views across all videos, one point per hourly snapshot. Covering ${data.window.coverageHours} of 48 hours so far.`;
   const t0 = Date.now() - 48*3600e3, t1 = Date.now();
   const vs = pts.map(p => p.views), vmin = Math.min(...vs), vmax = Math.max(...vs);
   const lo = Math.max(0, vmin - (vmax - vmin) * 0.1 - 1), hi = vmax + (vmax - vmin) * 0.1 + 1;

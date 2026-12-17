@@ -80,7 +80,8 @@ function compact(s) {
   return {
     t: s.t,
     subs: s.channel.subscribers,
-    views: s.channel.views,
+    views: s.videos.reduce((a, x) => a + x.views, 0), // sum of video views: channel counter lags
+
     v: Object.fromEntries(s.videos.map((x) => [x.id, [x.views, x.likes, x.comments]])),
   };
 }
@@ -112,12 +113,20 @@ export function buildDashboard(live, history) {
 
   const sum = (k) => videos.reduce((a, v) => a + (v.delta48h?.[k] || 0), 0);
   // Channel-level view history for the sparkline (one point per snapshot).
-  const series = inWindow.map((h) => ({ t: h.t, subs: h.subs, views: h.views }));
-  series.push({ t: now, subs: live.channel.subscribers, views: live.channel.views });
+  const liveViews = live.videos.reduce((a, x) => a + x.views, 0);
+  const series = inWindow
+    .filter((h) => now - h.t > 5 * 60 * 1000)
+    .map((h) => ({ t: h.t, subs: h.subs, views: h.v ? Object.values(h.v).reduce((a, x) => a + x[0], 0) : h.views }));
+  series.push({ t: now, subs: live.channel.subscribers, views: liveViews });
 
   return {
     updatedAt: new Date(now).toISOString(),
-    channel: live.channel,
+    // YouTube's channel-wide counters update slowly, so totals come from the videos themselves.
+    channel: {
+      ...live.channel,
+      views: Math.max(live.channel.views, liveViews),
+      videoCount: Math.max(live.channel.videoCount, live.videos.length),
+    },
     window: { hours: 48, coverageHours, baselineAt: base ? new Date(base.t).toISOString() : null },
     totals48h: {
       subscribers: base ? live.channel.subscribers - base.subs : null,
