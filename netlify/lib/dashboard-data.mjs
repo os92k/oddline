@@ -5,7 +5,7 @@ import { getStore } from "@netlify/blobs";
 
 const YT = "https://www.googleapis.com/youtube/v3";
 const KEEP_SNAPSHOTS_MS = 30 * 24 * 3600 * 1000; // 30 days of history for the chart
-const MAX_EVENTS = 200;
+const MAX_EVENTS = 10; // the Activity panel shows the latest 10
 
 let cachedToken = null;
 async function accessToken() {
@@ -64,6 +64,7 @@ export async function collect() {
         id: t.id,
         videoId: t.snippet.videoId,
         author: c.authorDisplayName,
+        authorChannelId: c.authorChannelId?.value || null,
         avatar: c.authorProfileImageUrl,
         text: c.textDisplay,
         likes: n(c.likeCount),
@@ -100,7 +101,9 @@ export async function collect() {
   };
 }
 
-const store = () => getStore("oddline-dashboard");
+// Strong consistency: always read the very latest write, so a pull is never compared
+// with an old copy (which would report the same views twice).
+const store = () => getStore({ name: "oddline-dashboard", consistency: "strong" });
 const get = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
 
 const statusOf = (v) =>
@@ -116,14 +119,10 @@ function diff(prev, cur) {
   const subs = cur.channel.subscribers - prev.channel.subscribers;
   if (subs > 0) out.push({ type: "sub", count: subs, total: cur.channel.subscribers });
   if (subs < 0) out.push({ type: "unsub", count: -subs, total: cur.channel.subscribers });
+  // Only audience activity: uploads, edits and privacy changes made by the owner are not logged.
   for (const v of cur.videos) {
     const b = before[v.id];
-    if (!b) {
-      out.push({ type: "upload", videoId: v.id, title: v.title, status: statusOf(v) });
-      continue;
-    }
-    if (statusOf(b) !== "posted" && statusOf(v) === "posted")
-      out.push({ type: "live", videoId: v.id, title: v.title });
+    if (!b) continue;
     for (const [k, type] of [["views", "view"], ["likes", "like"]]) {
       const d = v[k] - b[k];
       if (d > 0) out.push({ type, count: d, videoId: v.id, title: v.title, total: v[k] });
@@ -131,6 +130,7 @@ function diff(prev, cur) {
   }
   const seen = new Set((prev.comments || []).map((c) => c.id));
   for (const c of cur.comments || []) {
+    if (c.authorChannelId && c.authorChannelId === cur.channel.id) continue; // your own comments
     if (!seen.has(c.id) && new Date(c.at).getTime() > prev.t - 3600_000)
       out.push({ type: "comment", videoId: c.videoId, title: title[c.videoId] || "", author: c.author, avatar: c.avatar, text: c.text, at: c.at });
   }
@@ -139,7 +139,12 @@ function diff(prev, cur) {
 
 // Store a new pull: snapshot history, event log, last-viewed times.
 export async function record(cur) {
-  const prev = await get("latest", null);
+  const s = store();
+  const prevMeta = await s.getWithMetadata("latest", { type: "json" });
+  const prev = prevMeta?.data ?? null;
+  // Claim this pull: if another request saved a newer pull meanwhile, don't log its changes twice.
+  const claim = await s.setJSON("latest", cur, prevMeta?.etag ? { onlyIfMatch: prevMeta.etag } : { onlyIfNew: true });
+  if (claim && claim.modified === false) return loadState();
   const events = diff(prev, cur);
 
   const lastViewed = await get("lastViewed", {});
@@ -158,14 +163,16 @@ export async function record(cur) {
     });
   }
 
-  const s = store();
   await Promise.all([
-    s.setJSON("latest", cur),
     s.setJSON("events", log),
     s.setJSON("lastViewed", lastViewed),
     s.setJSON("snapshots", snaps),
   ]);
   return { latest: cur, events: log, lastViewed, snapshots: snaps };
+}
+
+export async function clearEvents() {
+  await store().setJSON("events", []);
 }
 
 export async function loadState() {
@@ -206,7 +213,7 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     },
     videos,
     comments: (live.comments || []).map((c) => ({ ...c, videoTitle: titles[c.videoId] || "" })),
-    events: events.slice(-80).reverse(),
+    events: events.slice(-MAX_EVENTS).reverse(),
     series,
   };
 }

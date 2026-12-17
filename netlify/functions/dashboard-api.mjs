@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { collect, record, loadState, buildDashboard } from "../lib/dashboard-data.mjs";
+import { collect, record, loadState, buildDashboard, clearEvents } from "../lib/dashboard-data.mjs";
 
 export const config = { path: "/api/dashboard" };
 // A pull younger than this is reused, so several open tabs don't burn YouTube quota.
@@ -15,6 +15,10 @@ function keyOk(given) {
 export default async (req) => {
   if (!keyOk(req.headers.get("x-dashboard-key"))) return new Response("Not found", { status: 404 });
   try {
+    if (req.method === "DELETE") {
+      await clearEvents();
+      return Response.json({ cleared: true });
+    }
     let state = await loadState();
     if (!state.latest || Date.now() - state.latest.t > FRESH_MS) state = await record(await collect());
     return Response.json(buildDashboard(state), { headers: { "cache-control": "no-store" } });

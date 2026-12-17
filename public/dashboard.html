@@ -65,6 +65,9 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:20px;flex-wrap:wra
 .count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--lilac);color:var(--bg);font-size:11px;font-weight:700;display:grid;place-items:center;transform:scale(0);transition:transform .3s var(--ease)}
 .count.on{transform:scale(1)}
 .side{position:sticky;top:16px;max-height:calc(100vh - 32px);display:flex;flex-direction:column}
+.stack{position:sticky;top:16px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.stack #comments{max-height:46vh}
+.stack .next{grid-template-columns:1fr}
 .feed{overflow-y:auto;padding:4px 10px 12px;scrollbar-width:thin;scrollbar-color:var(--s3) transparent}
 .empty{color:var(--ink2);font-size:13px;padding:22px 8px;text-align:center}
 .empty svg{display:block;margin:0 auto 8px;width:22px;height:22px;opacity:.6}
@@ -147,8 +150,8 @@ footer{color:var(--ink2);font-size:12px;margin-top:16px;text-align:center}
 #gate input{width:100%;font:inherit;padding:12px;border-radius:12px;border:1px solid var(--s3);background:var(--bg);color:var(--ink);margin:14px 0}
 #gate .err{color:var(--orange);font-size:13px}
 
-@media (max-width:1280px){.cols{grid-template-columns:minmax(0,1fr) 320px}.left{grid-column:1/-1;order:3}.left.side{position:static;max-height:420px}}
-@media (max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}.side{position:static;max-height:420px}.row,.listhead{grid-template-columns:44px minmax(0,1fr) repeat(3,62px);gap:8px}.row .th{width:44px;height:62px}}
+@media (max-width:1280px){.cols{grid-template-columns:minmax(0,1fr) 320px}.left{grid-column:1/-1;order:3;position:static}.stack .next{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}}
+@media (max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}.side,.stack{position:static}.side{max-height:420px}.row,.listhead{grid-template-columns:44px minmax(0,1fr) repeat(3,62px);gap:8px}.row .th{width:44px;height:62px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -174,19 +177,21 @@ footer{color:var(--ink2);font-size:12px;margin-top:16px;text-align:center}
   <section class="tiles" id="tiles"></section>
 
   <section class="cols">
-    <aside class="card side left" style="animation-delay:.1s">
-      <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--pale)"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h2>Live comments</h2><span class="count" id="cmCount"></span></div>
-      <div class="feed" id="comments" aria-live="polite"></div>
-    </aside>
+    <div class="stack left">
+      <aside class="card" style="animation-delay:.1s">
+        <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--pale)"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><h2>Live comments</h2><span class="count" id="cmCount"></span></div>
+        <div class="feed" id="comments" aria-live="polite"></div>
+      </aside>
+      <div class="card" id="nextCard" style="animation-delay:.15s">
+        <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--lilac)"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h2>Up next</h2><span class="hint">goes public automatically</span></div>
+        <div class="next" id="next"></div>
+      </div>
+    </div>
 
     <main class="center">
       <div class="card" style="animation-delay:.15s">
         <div class="card-h"><h2>Total views</h2><span class="hint" id="chartHint"></span></div>
         <div class="chart" id="chart"><svg id="svg" role="img" aria-label="Total views over time"></svg><div class="tip" id="tip"></div></div>
-      </div>
-      <div class="card" id="nextCard" style="animation-delay:.2s">
-        <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--lilac)"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><h2>Up next</h2><span class="hint">scheduled · goes public automatically</span></div>
-        <div class="next" id="next"></div>
       </div>
       <div class="card" style="animation-delay:.25s">
         <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--sage)"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><h2>Videos</h2><span class="hint">most recently viewed first · all-time totals</span></div>
@@ -196,7 +201,7 @@ footer{color:var(--ink2);font-size:12px;margin-top:16px;text-align:center}
     </main>
 
     <aside class="card side right" style="animation-delay:.1s">
-      <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--lilac)"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><h2>Activity</h2><span class="count" id="evCount"></span></div>
+      <div class="card-h"><svg class="i" viewBox="0 0 24 24" style="color:var(--lilac)"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><h2>Activity</h2><span class="hint">latest 10</span><span class="count" id="evCount"></span></div>
       <div class="feed" id="events" aria-live="polite"></div>
     </aside>
   </section>
@@ -426,19 +431,21 @@ function evText(e){
 function renderEvents(){
   const box = $("events");
   if (!data.events.length){
-    if (!seenEvents.size) box.innerHTML = `<div class="empty">${icon("live")}Waiting for activity.<br>New views, likes, comments and subscribers pop up here.</div>`;
+    box.innerHTML = `<div class="empty">${icon("live")}Waiting for activity.<br>New views, likes, comments and subscribers pop up here.</div>`;
     return;
   }
   box.querySelector(".empty")?.remove();
   let added = 0;
+  const ids = new Set(data.events.map(e => e.id));
+  [...box.children].forEach(el => { if (!ids.has(el.dataset.id)) el.remove(); }); // keep exactly the latest 10
   [...data.events].reverse().forEach(e => {
-    if (seenEvents.has(e.id)) return;
+    if (box.querySelector(`[data-id="${e.id}"]`)) return;
+    const isNew = !first && !seenEvents.has(e.id);
     seenEvents.add(e.id);
-    const el = document.createElement("div"); el.className = `ev ty-${e.type}` + (first ? "" : " fresh");
+    const el = document.createElement("div"); el.className = `ev ty-${e.type}` + (isNew ? " fresh" : ""); el.dataset.id = e.id;
     el.innerHTML = `<span class="dot">${icon(e.type)}</span><div class="txt">${evText(e)}<span class="t" data-ago="${new Date(e.t).toISOString()}"></span></div>`;
-    box.prepend(el); if (!first) added++;
+    box.prepend(el); if (isNew) added++;
   });
-  while (box.children.length > 120) box.lastChild.remove();
   bump("ev", added);
 }
 function bump(which, n){
