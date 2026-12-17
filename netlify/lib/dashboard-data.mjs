@@ -5,7 +5,7 @@ import { getStore } from "@netlify/blobs";
 
 const YT = "https://www.googleapis.com/youtube/v3";
 const KEEP_SNAPSHOTS_MS = 30 * 24 * 3600 * 1000; // 30 days of history for the chart
-const MAX_EVENTS = 10; // the Activity panel shows the latest 10
+const MAX_EVENTS = 30; // Activity shows 7, expandable to 30
 
 let cachedToken = null;
 async function accessToken() {
