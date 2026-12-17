@@ -91,8 +91,9 @@ function buildServer() {
 }
 
 export default async (req, context) => {
-  const secret = process.env.MCP_SECRET;
-  if (!secret || context.params.secret !== secret) return new Response("Not found", { status: 404 });
+  const secret = process.env.MCP_SECRET?.trim();
+  if (!secret) return new Response("No secret loaded", { status: 500 });
+  if (context.params.secret !== secret) return new Response("Secret does not match", { status: 404 });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
