@@ -1,8 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
-import { collect, loadSnapshots, saveSnapshot, buildDashboard } from "../lib/dashboard-data.mjs";
+import { collect, record, loadState, buildDashboard } from "../lib/dashboard-data.mjs";
 
 export const config = { path: "/api/dashboard" };
-const FRESH_MS = 60 * 1000; // reuse a pull younger than this to save quota
+// A pull younger than this is reused, so several open tabs don't burn YouTube quota.
+const FRESH_MS = 25 * 1000;
 
 function keyOk(given) {
   const expected = process.env.MCP_SECRET?.trim() || "";
@@ -14,18 +15,9 @@ function keyOk(given) {
 export default async (req) => {
   if (!keyOk(req.headers.get("x-dashboard-key"))) return new Response("Not found", { status: 404 });
   try {
-    let history = await loadSnapshots();
-    const last = history[history.length - 1];
-    let live;
-    if (last && Date.now() - last.t < FRESH_MS) {
-      const { getStore } = await import("@netlify/blobs");
-      live = await getStore("oddline-dashboard").get("latest", { type: "json" });
-    }
-    if (!live) {
-      live = await collect();
-      history = await saveSnapshot(live);
-    }
-    return Response.json(buildDashboard(live, history), { headers: { "cache-control": "no-store" } });
+    let state = await loadState();
+    if (!state.latest || Date.now() - state.latest.t > FRESH_MS) state = await record(await collect());
+    return Response.json(buildDashboard(state), { headers: { "cache-control": "no-store" } });
   } catch (e) {
     return Response.json({ error: e.message }, { status: 500 });
   }

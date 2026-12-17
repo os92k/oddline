@@ -1,9 +1,11 @@
-// Shared data collection for the ODDLINE dashboard (used by /api/dashboard and the hourly snapshot job).
+// Shared data layer for the ODDLINE live dashboard.
+// Every pull is compared with the previous one to produce live events
+// (new views, likes, comments, subscribers, videos going live).
 import { getStore } from "@netlify/blobs";
 
 const YT = "https://www.googleapis.com/youtube/v3";
-const KEEP_MS = 8 * 24 * 3600 * 1000; // keep 8 days of snapshots
-const WINDOW_MS = 48 * 3600 * 1000;
+const KEEP_SNAPSHOTS_MS = 30 * 24 * 3600 * 1000; // 30 days of history for the chart
+const MAX_EVENTS = 200;
 
 let cachedToken = null;
 async function accessToken() {
@@ -32,24 +34,53 @@ async function api(path, params) {
   return data;
 }
 
-// Live pull from YouTube: channel + latest 50 uploads (3 quota units).
+const n = (x) => Number(x || 0);
+
+// Live pull from YouTube: channel, latest 50 uploads, latest 25 comments (4 quota units).
 export async function collect() {
   const ch = (await api("channels", { part: "snippet,statistics,contentDetails", mine: true })).items?.[0];
   if (!ch) throw new Error("No channel found");
-  const uploads = ch.contentDetails.relatedPlaylists.uploads;
-  const pl = await api("playlistItems", { part: "contentDetails", playlistId: uploads, maxResults: 50 });
+  const pl = await api("playlistItems", {
+    part: "contentDetails",
+    playlistId: ch.contentDetails.relatedPlaylists.uploads,
+    maxResults: 50,
+  });
   const ids = (pl.items || []).map((i) => i.contentDetails.videoId);
   const vids = ids.length
     ? (await api("videos", { part: "snippet,status,statistics,contentDetails", id: ids.join(",") })).items || []
     : [];
-  const n = (x) => Number(x || 0);
+  let comments = [];
+  try {
+    const ct = await api("commentThreads", {
+      part: "snippet",
+      allThreadsRelatedToChannelId: ch.id,
+      maxResults: 25,
+      order: "time",
+      textFormat: "plainText",
+    });
+    comments = (ct.items || []).map((t) => {
+      const c = t.snippet.topLevelComment.snippet;
+      return {
+        id: t.id,
+        videoId: t.snippet.videoId,
+        author: c.authorDisplayName,
+        avatar: c.authorProfileImageUrl,
+        text: c.textDisplay,
+        likes: n(c.likeCount),
+        replies: n(t.snippet.totalReplyCount),
+        at: c.publishedAt,
+      };
+    });
+  } catch {
+    // Comments are a bonus: never fail the whole dashboard because of them.
+  }
   return {
     t: Date.now(),
     channel: {
       id: ch.id,
       title: ch.snippet.title,
       handle: ch.snippet.customUrl,
-      thumbnail: ch.snippet.thumbnails?.default?.url,
+      avatar: ch.snippet.thumbnails?.default?.url,
       subscribers: n(ch.statistics.subscriberCount),
       views: n(ch.statistics.viewCount),
       videoCount: n(ch.statistics.videoCount),
@@ -58,89 +89,123 @@ export async function collect() {
       id: v.id,
       title: v.snippet.title,
       thumbnail: v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url,
-      publishedAt: v.snippet.publishedAt,
+      uploadedAt: v.snippet.publishedAt,
       privacy: v.status.privacyStatus,
       publishAt: v.status.publishAt || null,
-      duration: v.contentDetails?.duration,
       views: n(v.statistics?.viewCount),
       likes: n(v.statistics?.likeCount),
       comments: n(v.statistics?.commentCount),
     })),
+    comments,
   };
 }
 
 const store = () => getStore("oddline-dashboard");
+const get = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
 
-export async function loadSnapshots() {
-  return (await store().get("snapshots", { type: "json" })) || [];
+const statusOf = (v) =>
+  v.publishAt && v.privacy === "private" ? "scheduled" : v.privacy === "public" ? "posted" : v.privacy;
+
+// Compare a new pull with the previous one and record what happened.
+function diff(prev, cur) {
+  if (!prev) return [];
+  const out = [];
+  const t = cur.t;
+  const title = Object.fromEntries(cur.videos.map((v) => [v.id, v.title]));
+  const before = Object.fromEntries(prev.videos.map((v) => [v.id, v]));
+  const subs = cur.channel.subscribers - prev.channel.subscribers;
+  if (subs > 0) out.push({ type: "sub", count: subs, total: cur.channel.subscribers });
+  if (subs < 0) out.push({ type: "unsub", count: -subs, total: cur.channel.subscribers });
+  for (const v of cur.videos) {
+    const b = before[v.id];
+    if (!b) {
+      out.push({ type: "upload", videoId: v.id, title: v.title, status: statusOf(v) });
+      continue;
+    }
+    if (statusOf(b) !== "posted" && statusOf(v) === "posted")
+      out.push({ type: "live", videoId: v.id, title: v.title });
+    for (const [k, type] of [["views", "view"], ["likes", "like"]]) {
+      const d = v[k] - b[k];
+      if (d > 0) out.push({ type, count: d, videoId: v.id, title: v.title, total: v[k] });
+    }
+  }
+  const seen = new Set((prev.comments || []).map((c) => c.id));
+  for (const c of cur.comments || []) {
+    if (!seen.has(c.id) && new Date(c.at).getTime() > prev.t - 3600_000)
+      out.push({ type: "comment", videoId: c.videoId, title: title[c.videoId] || "", author: c.author, avatar: c.avatar, text: c.text, at: c.at });
+  }
+  return out.map((e, i) => ({ id: `${t}-${i}`, t, ...e }));
 }
 
-// Compact form kept in history: channel totals + per-video counters.
-function compact(s) {
+// Store a new pull: snapshot history, event log, last-viewed times.
+export async function record(cur) {
+  const prev = await get("latest", null);
+  const events = diff(prev, cur);
+
+  const lastViewed = await get("lastViewed", {});
+  for (const e of events) if (e.type === "view") lastViewed[e.videoId] = e.t;
+
+  const log = (await get("events", [])).concat(events).slice(-MAX_EVENTS);
+  const snaps = (await get("snapshots", [])).filter((s) => s.t > Date.now() - KEEP_SNAPSHOTS_MS);
+  const lastSnap = snaps[snaps.length - 1];
+  // History: at most one point every 10 minutes keeps the file small.
+  if (!lastSnap || cur.t - lastSnap.t >= 10 * 60 * 1000) {
+    snaps.push({
+      t: cur.t,
+      subs: cur.channel.subscribers,
+      views: cur.videos.reduce((a, v) => a + v.views, 0),
+      likes: cur.videos.reduce((a, v) => a + v.likes, 0),
+    });
+  }
+
+  const s = store();
+  await Promise.all([
+    s.setJSON("latest", cur),
+    s.setJSON("events", log),
+    s.setJSON("lastViewed", lastViewed),
+    s.setJSON("snapshots", snaps),
+  ]);
+  return { latest: cur, events: log, lastViewed, snapshots: snaps };
+}
+
+export async function loadState() {
+  const [latest, events, lastViewed, snapshots] = await Promise.all([
+    get("latest", null),
+    get("events", []),
+    get("lastViewed", {}),
+    get("snapshots", []),
+  ]);
+  return { latest, events, lastViewed, snapshots };
+}
+
+export function buildDashboard({ latest, events, lastViewed, snapshots }) {
+  const live = latest;
+  const titles = Object.fromEntries(live.videos.map((v) => [v.id, v.title]));
+  const videos = live.videos.map((v) => ({
+    ...v,
+    status: statusOf(v),
+    // When it went (or goes) public: scheduled time, else upload time.
+    liveAt: v.publishAt || v.uploadedAt,
+    lastViewedAt: lastViewed[v.id] || null,
+  }));
+  const sum = (k) => videos.reduce((a, v) => a + v[k], 0);
+  const series = snapshots.map((s) => ({ t: s.t, views: s.views, subs: s.subs }));
+  const viewsNow = sum("views");
+  if (!series.length || series[series.length - 1].t < live.t) series.push({ t: live.t, views: viewsNow, subs: live.channel.subscribers });
+
   return {
-    t: s.t,
-    subs: s.channel.subscribers,
-    views: s.videos.reduce((a, x) => a + x.views, 0), // sum of video views: channel counter lags
-
-    v: Object.fromEntries(s.videos.map((x) => [x.id, [x.views, x.likes, x.comments]])),
-  };
-}
-
-export async function saveSnapshot(s) {
-  const all = (await loadSnapshots()).filter((x) => x.t > Date.now() - KEEP_MS);
-  all.push(compact(s));
-  await store().setJSON("snapshots", all);
-  await store().setJSON("latest", s);
-  return all;
-}
-
-// Pick the oldest snapshot inside the last 48 h as the baseline.
-export function buildDashboard(live, history) {
-  const now = live.t;
-  const inWindow = history.filter((h) => h.t >= now - WINDOW_MS - 30 * 60 * 1000);
-  const base = inWindow[0] || null;
-  const coverageHours = base ? Math.round(((now - base.t) / 3600000) * 10) / 10 : 0;
-
-  const videos = live.videos.map((v) => {
-    const b = base?.v?.[v.id];
-    // Everything a video earned since it was published inside the window is new.
-    const isNew = v.publishedAt && new Date(v.publishedAt).getTime() >= now - WINDOW_MS;
-    const d = isNew ? [v.views, v.likes, v.comments] : b ? [v.views - b[0], v.likes - b[1], v.comments - b[2]] : null;
-    const status =
-      v.publishAt && v.privacy === "private" ? "scheduled" : v.privacy === "public" ? "posted" : v.privacy;
-    return { ...v, status, delta48h: d && { views: d[0], likes: d[1], comments: d[2] } };
-  });
-
-  const sum = (k) => videos.reduce((a, v) => a + (v.delta48h?.[k] || 0), 0);
-  // Channel-level view history for the sparkline (one point per snapshot).
-  const liveViews = live.videos.reduce((a, x) => a + x.views, 0);
-  const series = inWindow
-    .filter((h) => now - h.t > 5 * 60 * 1000)
-    .map((h) => ({ t: h.t, subs: h.subs, views: h.v ? Object.values(h.v).reduce((a, x) => a + x[0], 0) : h.views }));
-  series.push({ t: now, subs: live.channel.subscribers, views: liveViews });
-
-  return {
-    updatedAt: new Date(now).toISOString(),
-    // YouTube's channel-wide counters update slowly, so totals come from the videos themselves.
-    channel: {
-      ...live.channel,
-      views: Math.max(live.channel.views, liveViews),
-      videoCount: Math.max(live.channel.videoCount, live.videos.length),
-    },
-    window: { hours: 48, coverageHours, baselineAt: base ? new Date(base.t).toISOString() : null },
-    totals48h: {
-      subscribers: base ? live.channel.subscribers - base.subs : null,
-      views: sum("views"),
-      likes: sum("likes"),
-      comments: sum("comments"),
-    },
+    updatedAt: new Date(live.t).toISOString(),
+    trackingSince: snapshots[0] ? new Date(snapshots[0].t).toISOString() : new Date(live.t).toISOString(),
+    channel: { ...live.channel, views: Math.max(live.channel.views, viewsNow), videoCount: Math.max(live.channel.videoCount, videos.length) },
+    totals: { subscribers: live.channel.subscribers, views: viewsNow, likes: sum("likes"), comments: sum("comments") },
     counts: {
       scheduled: videos.filter((v) => v.status === "scheduled").length,
       posted: videos.filter((v) => v.status === "posted").length,
-      unlisted: videos.filter((v) => v.status === "unlisted").length,
-      private: videos.filter((v) => v.status === "private").length,
+      hidden: videos.filter((v) => v.status === "unlisted" || v.status === "private").length,
     },
-    series,
     videos,
+    comments: (live.comments || []).map((c) => ({ ...c, videoTitle: titles[c.videoId] || "" })),
+    events: events.slice(-80).reverse(),
+    series,
   };
 }
