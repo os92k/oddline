@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>ODDLINE · Live</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2315171A'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23B988D5' stroke-width='4'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -117,7 +118,8 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 /* comments */
 #comments{max-height:44vh;padding:0 14px 14px}
 .cm{display:flex;gap:10px;padding:8px 6px}
-.cm img{width:30px;height:30px;border-radius:50%;flex:none;background:var(--s3);margin-top:18px}
+.cm img,.cm .ini{width:30px;height:30px;border-radius:50%;flex:none;background:var(--s3);margin-top:18px}
+.cm .ini{display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--pale);background:var(--plum)}
 .cm .who{font-size:12px;font-weight:600;margin:0 0 4px 2px}
 .cm .who span{color:var(--ink2);font-weight:400;margin-left:6px}
 .bubble{background:var(--s2);border-radius:4px 14px 14px 14px;padding:9px 12px;font-size:13px;line-height:1.45;word-break:break-word}
@@ -201,7 +203,7 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
 
 @media (max-width:1280px){.main{grid-template-columns:minmax(0,1fr) 300px}.rail.left{grid-column:1/-1;order:3;position:static;display:grid;grid-template-columns:1fr 1fr}}
 @media (max-width:1000px){.hero{grid-template-columns:1fr}}
-@media (max-width:820px){.wrap{padding:0 14px 40px}.main{grid-template-columns:1fr}.rail{position:static}.rail.left{grid-template-columns:1fr}#events{max-height:440px}.strip{grid-template-columns:repeat(2,1fr)}.kpi:nth-child(3){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--s2)}.row{grid-template-columns:24px 40px minmax(0,1fr) 92px;gap:10px}.th{width:40px;height:58px}.req{grid-template-columns:110px 1fr 96px}}
+@media (max-width:820px){#ago{display:none}.tier-h .what{display:none}.req{grid-template-columns:1fr auto;row-gap:6px}.req .track{grid-column:1/-1;order:3}.wrap{padding:0 14px 40px}.main{grid-template-columns:1fr}.rail{position:static}.rail.left{grid-template-columns:1fr}#events{max-height:440px}.strip{grid-template-columns:repeat(2,1fr)}.kpi:nth-child(3){border-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--s2)}.row{grid-template-columns:24px 40px minmax(0,1fr) 92px;gap:10px}.th{width:40px;height:58px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
 </style>
 </head>
@@ -276,7 +278,13 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
 </div>
 
 <script>
-const API = "/api/dashboard", POLL_MS = 30_000;
+const API = "/api/dashboard";
+const POLL_MS = 60_000;          // tab visible
+const POLL_HIDDEN_MS = 5 * 60_000; // tab in background
+const RETRY_MS = 3 * 60_000;     // after an error (e.g. YouTube daily quota)
+const barW = {};                 // last width of each progress bar, so bars only animate when a number changes
+const bar = (k, pct) => `<i data-k="${k}" data-w="${pct}" style="width:${barW[k] ?? 0}%"></i>`;
+function growBars(){ requestAnimationFrame(() => document.querySelectorAll("i[data-k]").forEach(i => { i.style.width = i.dataset.w + "%"; barW[i.dataset.k] = i.dataset.w; })); }
 const fmt = new Intl.NumberFormat("en");
 const compact = new Intl.NumberFormat("en", {notation:"compact", maximumFractionDigits:1});
 const $ = id => document.getElementById(id);
@@ -356,6 +364,7 @@ $("keyGo").onclick = () => { key = $("keyIn").value.trim(); try{ localStorage.se
 $("keyIn").onkeydown = e => { if (e.key === "Enter") $("keyGo").click(); };
 $("refresh").onclick = () => load();
 
+function schedule(ms){ clearTimeout(timer); timer = setTimeout(load, ms); }
 async function load(){
   if (!key) return gate();
   $("refresh").classList.add("spin");
@@ -369,15 +378,16 @@ async function load(){
     render();
     $("dot").classList.remove("err");
     first = false;
+    schedule(document.hidden ? POLL_HIDDEN_MS : POLL_MS);
   }catch(e){
-    $("dot").classList.add("err"); $("ago").textContent = "offline · " + e.message;
+    $("dot").classList.add("err"); $("ago").textContent = "offline · " + e.message + " · retrying in 3 min";
+    schedule(RETRY_MS);
   }finally{
     $("refresh").classList.remove("spin");
-    clearTimeout(timer); timer = setTimeout(load, POLL_MS);
   }
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden){ document.title = "ODDLINE · Live"; if (Date.now() - lastFetch > 10_000) load(); }
+  if (!document.hidden){ document.title = "ODDLINE · Live"; if (Date.now() - lastFetch > 20_000) load(); else schedule(POLL_MS); }
 });
 
 /* ---------- render ---------- */
@@ -387,7 +397,7 @@ function render(){
   if (c.avatar && $("avatar").getAttribute("src") !== c.avatar) $("avatar").src = c.avatar;
   $("handle").textContent = c.handle || c.title;
   renderHero(); renderGoals(); renderNext(); renderList(); renderComments(); renderEvents(); drawChart();
-  $("foot").innerHTML = `Posted (public) videos only · checked every 30 seconds · YouTube's public counters can lag a few minutes<br>Activity tracked since ${new Date(data.trackingSince).toLocaleString([], {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"})}`;
+  $("foot").innerHTML = `Posted (public) videos only · checked every minute (every 5 minutes when this tab is in the background) · YouTube's public counters can lag a few minutes<br>Activity tracked since ${new Date(data.trackingSince).toLocaleString([], {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"})}`;
   tick();
 }
 
@@ -404,7 +414,7 @@ function renderHero(){
   const pct = Math.min(100, (t.subscribers - prev) / Math.max(1, goal - prev) * 100);
   const why = {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal] || `${fmt.format(goal - t.subscribers)} to go`;
   $("ms").innerHTML = `<div class="top2"><span>Next milestone · <b>${fmt.format(goal)} subscribers</b></span><span>${why}</span></div>
-    <div class="track"><i data-w="${Math.max(pct, 1.5)}"></i></div><div class="marks"><span>${fmt.format(prev)}</span><span>${Math.floor(pct)}%</span><span>${fmt.format(goal)}</span></div>`;
+    <div class="track">${bar("ms", Math.max(pct, 1.5))}</div><div class="marks"><span>${fmt.format(prev)}</span><span>${Math.floor(pct)}%</span><span>${fmt.format(goal)}</span></div>`;
   const likeRate = t.views ? (t.likes / t.views * 100) : 0;
   const defs = [
     {id:"views", label:"Views", ic:"view", v:t.views, cap:"posted videos"},
@@ -442,11 +452,11 @@ function renderGoals(){
       ${t.reqs.map(r => {
         const pct = Math.min(100, r.v / r.max * 100), ok = r.v >= r.max;
         return `<div class="req${ok ? " met" : ""}"><div class="rl">${icon(ok ? "check" : r.ic)}${r.l}</div>
-          <div class="track"><i data-w="${Math.max(pct, r.v > 0 ? 1.2 : 0)}"></i></div>
+          <div class="track">${bar(t.nm + r.l, Math.max(pct, r.v > 0 ? 1.2 : 0))}</div>
           <div class="rv2"><b>${r.max >= 1e6 ? compact.format(r.v) : fmt.format(r.v)}</b> <span>/ ${r.max >= 1e6 ? compact.format(r.max) : fmt.format(r.max)} · ${pct < 1 && pct > 0 ? "<1" : Math.floor(pct)}%</span></div></div>`;
       }).join("")}</div>`;
   }).join("");
-  requestAnimationFrame(() => document.querySelectorAll(".track i").forEach(i => i.style.width = i.dataset.w + "%"));
+  growBars();
   $("goalNote").innerHTML = newRules
     ? `Thresholds for new channels since Feb 1, 2027. Only views on <b>public</b> Shorts count. YouTube Studio → Earn shows the official numbers.`
     : `From <b>Feb 1, 2027</b>, new channels need <b>20M</b> Shorts views in 90 days for ad revenue (fan funding stays the same). Only views on public Shorts count; YouTube Studio → Earn shows the official numbers.`;
@@ -512,10 +522,12 @@ function renderComments(){
     if (seenComments.has(c.id)) return;
     seenComments.add(c.id);
     const el = document.createElement("div"); el.className = "cm" + (first ? "" : " fresh");
-    el.innerHTML = `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer"><div style="min-width:0;flex:1">
+    const pic = c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=ini>${esc((c.author || "?").replace(/^@/, "")[0] || "?").toUpperCase()}</span>'">`
+      : `<span class="ini">${esc((c.author || "?").replace(/^@/, "")[0] || "?").toUpperCase()}</span>`;
+    el.innerHTML = `${pic}<div style="min-width:0;flex:1">
       <div class="who">${esc(c.author)}<span data-ago="${c.at}"></span></div>
       <div class="bubble">${esc(c.text)}</div>
-      <span class="on">on <a href="https://youtube.com/shorts/${c.videoId}" target="_blank" rel="noopener">${esc(c.videoTitle)}</a></span></div>`;
+      ${c.videoTitle ? `<span class="on">on <a href="https://youtube.com/shorts/${c.videoId}" target="_blank" rel="noopener">${esc(c.videoTitle)}</a></span>` : ""}</div>`;
     box.prepend(el); if (!first) added++;
   });
   bump("cm", added);

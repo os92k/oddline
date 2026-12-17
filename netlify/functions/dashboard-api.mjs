@@ -3,7 +3,7 @@ import { collect, record, loadState, buildDashboard, clearEvents } from "../lib/
 
 export const config = { path: "/api/dashboard" };
 // A pull younger than this is reused, so several open tabs don't burn YouTube quota.
-const FRESH_MS = 25 * 1000;
+const FRESH_MS = 55 * 1000;
 
 function keyOk(given) {
   const expected = process.env.MCP_SECRET?.trim() || "";

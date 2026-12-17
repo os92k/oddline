@@ -249,7 +249,9 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
       hidden: videos.filter((v) => v.status === "unlisted" || v.status === "private").length,
     },
     videos,
-    comments: (live.comments || []).map((c) => ({ ...c, videoTitle: titles[c.videoId] || "" })),
+    comments: (live.comments || [])
+      .filter((c) => !c.authorChannelId || c.authorChannelId !== live.channel.id) // hide your own comments
+      .map((c) => ({ ...c, videoTitle: titles[c.videoId] || "" })),
     events: events.slice(-MAX_EVENTS).reverse(),
     series,
   };
