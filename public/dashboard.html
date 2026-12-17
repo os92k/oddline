@@ -55,11 +55,18 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .panel{background:var(--s1);border-radius:22px;position:relative;overflow:hidden}
 .eyebrow{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2)}
 .eyebrow::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--lilac)}
+.hero>.panel:first-child{display:flex;flex-direction:column}
 .subs{padding:26px 28px 0}
+.ms{margin:22px 28px 0;padding:14px 16px;border-radius:14px;background:var(--s2)}
+.ms .top2{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);margin-bottom:8px}
+.ms .top2 b{color:var(--ink);font-weight:600}
+.ms .track{height:10px}
+.ms .marks{display:flex;justify-content:space-between;font-size:10px;color:var(--ink2);margin-top:6px;font-variant-numeric:tabular-nums}
 .big{font-size:clamp(64px,7vw,112px);font-weight:900;letter-spacing:-.05em;line-height:.95;margin:14px 0 4px;color:var(--pale);font-variant-numeric:tabular-nums}
 .subs .cap{color:var(--ink2);font-size:13px}
 .subs .cap b{color:var(--ink);font-weight:600}
-.strip{display:grid;grid-template-columns:repeat(4,1fr);margin-top:26px;border-top:1px solid var(--s2)}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);margin-top:auto;padding-top:22px;border-top:0}
+.strip .kpi{border-top:1px solid var(--s2)}
 .kpi{padding:18px 28px 22px;position:relative}
 .kpi+.kpi{border-left:1px solid var(--s2)}
 .kpi .l{display:flex;align-items:center;gap:7px;color:var(--ink2);font-size:12px}
@@ -224,6 +231,7 @@ footer{color:var(--ink2);font-size:11px;text-align:center;margin-top:24px;line-h
         <div class="big" id="subs" data-v="0">0</div>
         <div class="cap" id="subsCap"></div>
       </div>
+      <div class="ms" id="ms"></div>
       <div class="strip" id="strip"></div>
     </div>
     <div class="panel goals rv" style="animation-delay:.12s">
@@ -389,6 +397,14 @@ function renderHero(){
   if (!first && t.subscribers > before){ floatPlus(sb.parentElement, t.subscribers - before); }
   const toNext = t.subscribers < 500 ? `<b>${fmt.format(500 - t.subscribers)}</b> to go for fan funding` : t.subscribers < 1000 ? `<b>${fmt.format(1000 - t.subscribers)}</b> to go for ad revenue` : `past the 1,000 mark`;
   $("subsCap").innerHTML = toNext;
+  // next subscriber milestone
+  const steps = [100, 500, 1000, 10000, 100000, 1000000];
+  const goal = steps.find(m => m > t.subscribers) || t.subscribers;
+  const prev = [0, ...steps].filter(m => m <= t.subscribers).pop() || 0;
+  const pct = Math.min(100, (t.subscribers - prev) / Math.max(1, goal - prev) * 100);
+  const why = {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal] || "milestone";
+  $("ms").innerHTML = `<div class="top2"><span>Next milestone · <b>${fmt.format(goal)} subscribers</b></span><span>${why}</span></div>
+    <div class="track"><i data-w="${Math.max(pct, 1.5)}"></i></div><div class="marks"><span>${fmt.format(prev)}</span><span>${Math.floor(pct)}%</span><span>${fmt.format(goal)}</span></div>`;
   const likeRate = t.views ? (t.likes / t.views * 100) : 0;
   const defs = [
     {id:"views", label:"Views", ic:"view", v:t.views, cap:"posted videos"},
