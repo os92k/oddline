@@ -1,0 +1,6 @@
+{
+  "name": "youtube-shorts-mcp",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.25.0", "zod": "^3.25.0" }
+}
