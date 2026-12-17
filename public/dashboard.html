@@ -402,7 +402,7 @@ function renderHero(){
   const goal = steps.find(m => m > t.subscribers) || t.subscribers;
   const prev = [0, ...steps].filter(m => m <= t.subscribers).pop() || 0;
   const pct = Math.min(100, (t.subscribers - prev) / Math.max(1, goal - prev) * 100);
-  const why = {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal] || "milestone";
+  const why = {500:"fan funding unlocks", 1000:"ad revenue unlocks", 100000:"Silver Creator Award", 1000000:"Gold Creator Award"}[goal] || `${fmt.format(goal - t.subscribers)} to go`;
   $("ms").innerHTML = `<div class="top2"><span>Next milestone · <b>${fmt.format(goal)} subscribers</b></span><span>${why}</span></div>
     <div class="track"><i data-w="${Math.max(pct, 1.5)}"></i></div><div class="marks"><span>${fmt.format(prev)}</span><span>${Math.floor(pct)}%</span><span>${fmt.format(goal)}</span></div>`;
   const likeRate = t.views ? (t.likes / t.views * 100) : 0;
