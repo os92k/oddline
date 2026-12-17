@@ -122,7 +122,7 @@ function diff(prev, cur) {
   // Only audience activity: uploads, edits and privacy changes made by the owner are not logged.
   for (const v of cur.videos) {
     const b = before[v.id];
-    if (!b) continue;
+    if (!b || statusOf(v) !== "posted") continue; // hidden/scheduled videos don't count
     for (const [k, type] of [["views", "view"], ["likes", "like"]]) {
       const d = v[k] - b[k];
       if (d > 0) out.push({ type, count: d, videoId: v.id, title: v.title, total: v[k] });
@@ -179,12 +179,14 @@ export async function record(raw) {
   const snaps = (await get("snapshots", [])).filter((s) => s.t > Date.now() - KEEP_SNAPSHOTS_MS);
   const lastSnap = snaps[snaps.length - 1];
   // History: at most one point every 10 minutes keeps the file small.
-  if (!lastSnap || cur.t - lastSnap.t >= 10 * 60 * 1000) {
+  if (!lastSnap || !lastSnap.p || cur.t - lastSnap.t >= 10 * 60 * 1000) {
+    const posted = cur.videos.filter((v) => statusOf(v) === "posted");
     snaps.push({
       t: cur.t,
+      p: 1, // posted-only totals
       subs: cur.channel.subscribers,
-      views: cur.videos.reduce((a, v) => a + v.views, 0),
-      likes: cur.videos.reduce((a, v) => a + v.likes, 0),
+      views: posted.reduce((a, v) => a + v.views, 0),
+      likes: posted.reduce((a, v) => a + v.likes, 0),
     });
   }
 
@@ -221,17 +223,26 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     liveAt: v.publishAt || v.uploadedAt,
     lastViewedAt: lastViewed[v.id] || null,
   }));
-  const sum = (k) => videos.reduce((a, v) => a + v[k], 0);
+  const posted = videos.filter((v) => v.status === "posted");
+  const sum = (k) => posted.reduce((a, v) => a + v[k], 0);
+  const DAY = 86400000;
+  const in90 = posted.filter((v) => live.t - new Date(v.liveAt).getTime() <= 90 * DAY);
   // Old-format points (with a per-video "v" map) used YouTube's lagging channel counter, so skip them.
-  const series = snapshots.filter((s) => !s.v).map((s) => ({ t: s.t, views: s.views, subs: s.subs }));
+  const series = snapshots.filter((s) => s.p).map((s) => ({ t: s.t, views: s.views, subs: s.subs }));
   const viewsNow = sum("views");
   if (!series.length || series[series.length - 1].t < live.t) series.push({ t: live.t, views: viewsNow, subs: live.channel.subscribers });
 
   return {
     updatedAt: new Date(live.t).toISOString(),
-    trackingSince: new Date((snapshots.find((s) => !s.v) || live).t).toISOString(),
+    trackingSince: new Date((snapshots.find((s) => s.p) || live).t).toISOString(),
     channel: { ...live.channel, views: Math.max(live.channel.views, viewsNow), videoCount: Math.max(live.channel.videoCount, videos.length) },
     totals: { subscribers: live.channel.subscribers, views: viewsNow, likes: sum("likes"), comments: sum("comments") },
+    // Inputs for the YouTube Partner Program goals (public Shorts only, last 90 days).
+    goals: {
+      subscribers: live.channel.subscribers,
+      publicUploads90: in90.length,
+      shortsViews90: in90.reduce((a, v) => a + v.views, 0),
+    },
     counts: {
       scheduled: videos.filter((v) => v.status === "scheduled").length,
       posted: videos.filter((v) => v.status === "posted").length,
