@@ -69,7 +69,7 @@ Default is to upload the file from the server, which needs no verification.
 ## 4b. TikTok through Buffer (recommended: TikTok won't audit a personal app)
 TikTok only approves apps that other people use, so ODDLINE can't post publicly by itself. Buffer's app is already approved,
 so ODDLINE hands TikTok posts to Buffer. ODDLINE keeps the full TikTok queue ("Up next"); Buffer only ever holds
-`BUFFER_MAX_QUEUED` posts (free plan limit: 10 per channel). Every `BUFFER_CHECK_MINUTES` (default 60) ODDLINE checks Buffer with
+`BUFFER_MAX_QUEUED` posts (free plan limit: 10 per channel). Every `BUFFER_CHECK_MINUTES` (default 120) ODDLINE checks Buffer with
 one request: posts Buffer published are marked published here, and Buffer is topped back up with the next posts.
 A new TikTok post is also sent straight away if Buffer has room.
 
@@ -83,7 +83,7 @@ A new TikTok post is also sent straight away if Buffer has room.
 |---|---|
 | `BUFFER_API_KEY` | the key from step 3 (this turns the Buffer route on) |
 | `BUFFER_MAX_QUEUED` | optional, default `10` (Buffer free plan limit per channel) |
-| `BUFFER_CHECK_MINUTES` | optional, default `60` (min 5). Free API budget is about 1,000 requests per channel per month: 60 minutes uses ~720 |
+| `BUFFER_CHECK_MINUTES` | optional, default `120` (min 5). Free API budget is 1,000 requests per channel per month (up to 3,000 with 3 channels): 120 minutes uses ~360, plus ~3 per post |
 | `BUFFER_ORG_ID`, `BUFFER_TIKTOK_CHANNEL_ID` | optional: skip the automatic lookups |
 | `TIKTOK_VIA_BUFFER` | optional: set `false` to switch back to the TikTok API without removing the key |
 

@@ -87,7 +87,7 @@ export function registerSocialTools(server, wrap, origin) {
     "buffer_feed_now",
     {
       description:
-        "TikTok via Buffer: check Buffer now instead of waiting for the hourly check. Marks posts Buffer published, and tops Buffer's queue back up " +
+        "TikTok via Buffer: check Buffer now instead of waiting for the next scheduled check (every 2 hours by default). Marks posts Buffer published, and tops Buffer's queue back up " +
         "(max BUFFER_MAX_QUEUED, default 10) from the ODDLINE TikTok queue. Uses one Buffer API request.",
       inputSchema: {},
     },
