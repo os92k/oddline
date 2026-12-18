@@ -5,7 +5,7 @@
 
 const H = 3600_000;
 
-// ---------- history (stored per platform as { [videoId]: [[t, views, likes, comments, spread], ...] }) ----------
+// ---------- history (stored per platform as { [videoId]: [[t, views, likes, comments, spread, follows], ...] }) ----------
 // spread = shares + saves + reposts (what each platform reports).
 const spread = (v) => (v.shares || 0) + (v.saves || 0) + (v.reposts || 0);
 
@@ -21,11 +21,11 @@ export function updateHistory(vhist, videos, t) {
     if (!arr) {
       arr = vhist[v.id] = [];
       const liveAt = new Date(v.liveAt).getTime();
-      if (liveAt && t - liveAt < 48 * H && t - liveAt > 60_000) arr.push([liveAt, 0, 0, 0, 0]);
+      if (liveAt && t - liveAt < 48 * H && t - liveAt > 60_000) arr.push([liveAt, 0, 0, 0, 0, 0]);
     }
     const last = arr[arr.length - 1];
     if (!last || t - last[0] >= 10 * 60_000) {
-      arr.push([t, v.views, v.likes, v.comments, spread(v)]);
+      arr.push([t, v.views, v.likes, v.comments, spread(v), v.follows || 0]);
       changed = true;
     }
   }
@@ -61,7 +61,7 @@ function gained(points, now, ms) {
   const full = !!base;
   base ||= points[0];
   const spanH = Math.max((cur[0] - base[0]) / H, 1 / 60);
-  return { views: cur[1] - base[1], likes: cur[2] - base[2], comments: cur[3] - base[3], spread: (cur[4] || 0) - (base[4] || 0), spanH, full };
+  return { views: cur[1] - base[1], likes: cur[2] - base[2], comments: cur[3] - base[3], spread: (cur[4] || 0) - (base[4] || 0), follows: (cur[5] || 0) - (base[5] || 0), spanH, full };
 }
 
 const f = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString("en-US");
@@ -89,12 +89,13 @@ export function momentum(v, hist, pace, now) {
   const points = [...(hist || [])];
   const last = points[points.length - 1];
   const sp = spread(v);
-  if (!last || last[0] < now - 60_000 || last[1] !== v.views) points.push([now, v.views, v.likes, v.comments, sp]);
+  const fo = v.follows || 0;
+  if (!last || last[0] < now - 60_000 || last[1] !== v.views || (last[5] || 0) !== fo) points.push([now, v.views, v.likes, v.comments, sp, fo]);
   const ageH = Math.max((now - new Date(v.liveAt).getTime()) / H, 0);
   const histH = points.length > 1 ? (now - points[0][0]) / H : 0;
   const sinceView = v.lastViewedAt ? (now - v.lastViewedAt) / H : null;
-  // Engagement: shares, saves and reposts count double (strongest sign a video is spreading).
-  const er = v.views ? (v.likes + v.comments + 2 * sp) / v.views : 0;
+  // Engagement: shares, saves and reposts count double, a follow it brought counts 5×.
+  const er = v.views ? (v.likes + v.comments + 2 * sp + 5 * fo) / v.views : 0;
   const spreadRate = v.views ? sp / v.views : 0;
 
   const g1 = gained(points, now, H), g6 = gained(points, now, 6 * H), g24 = gained(points, now, 24 * H);
@@ -107,10 +108,14 @@ export function momentum(v, hist, pace, now) {
   const trend = histH >= 2 ? (r6 > 0 ? r1 / r6 : r1 > 0 ? 3 : 1) : 1; // >1 speeding up, <1 slowing down
 
   const out = (level, why) => {
-    let score = 50 + 18 * Math.log2(Math.max(ratio, 0.05)) + 8 * Math.log2(Math.min(Math.max(trend, 0.25), 4)) + Math.min(er * 100, 15);
+    // Recent likes and follows push the score: likes per 100 recent views, and followers brought in 24h.
+    const likeRate6 = g6.views > 0 ? (g6.likes + g6.comments) / g6.views : 0;
+    let score = 50 + 18 * Math.log2(Math.max(ratio, 0.05)) + 8 * Math.log2(Math.min(Math.max(trend, 0.25), 4)) + Math.min(er * 100, 15)
+      + Math.min(likeRate6 * 60, 8) + Math.min(g24.follows * 4, 12);
     const [lo, hi] = { viral: [85, 100], rising: [60, 90], steady: [35, 65], new: [40, 60], slowing: [12, 40], dead: [0, 8] }[level];
     score = Math.round(Math.min(Math.max(score, lo), hi));
     if ((level === "viral" || level === "rising") && sp > 0 && !why.includes("shares/saves")) why += ` · ${f(sp)} share${sp === 1 ? "" : "s"}/saves`;
+    if (level !== "dead" && g24.follows >= 1 && !why.includes("follower")) why += ` · brought ${f(g24.follows)} follower${g24.follows >= 2 ? "s" : ""}`;
     return { level, ...LEVELS[level], score, why, r1: Math.round(r1 * 10) / 10, r24: Math.round(r24 * 10) / 10 };
   };
   const pct = (er * 100).toFixed(1) + "%";
@@ -134,6 +139,12 @@ export function momentum(v, hist, pace, now) {
   // 4. Rising: above normal and speeding up, or strong engagement while still getting views.
   if ((ratio >= 1.5 && trend >= 1.1 && r1 >= 2) || (ratio >= 2.5 && r1 >= 3))
     return out("rising", `${f(r1)} views/hour · ${x(ratio)} normal${trend > 1.2 ? " · speeding up" : ""}`);
+  // Followers: a video that keeps turning viewers into followers is worth pushing.
+  if (histH >= 1 && g6.follows >= 10 && r1 > 0) return out("viral", `brought ${f(g6.follows)} followers in ${Math.max(1, Math.round(g6.spanH))}h · ${f(r1)} views/hour`);
+  if (histH >= 1 && g24.follows >= 2 && r1 > 0 && ratio >= 0.5) return out("rising", `brought ${f(g24.follows)} followers in ${g24.full ? "24h" : Math.max(1, Math.round(g24.spanH)) + "h"} · still getting views`);
+  // Likes: a strong like rate on recent views means people love it.
+  if (histH >= 1 && g6.views >= 15 && (g6.likes + g6.comments) / g6.views >= 0.1 && r1 > 0 && ratio >= 0.8)
+    return out("rising", `${Math.round((g6.likes + g6.comments) / g6.views * 100)}% of recent viewers liked or commented · still getting views`);
   const g6s = histH >= 1 ? g6.spread : 0;
   if (g6s >= 3 && spreadRate >= 0.02 && r1 > 0)
     return out("rising", `being shared · +${g6s} shares/saves in ${Math.max(1, Math.round(g6.spanH))}h · ${(spreadRate * 100).toFixed(1)}% of viewers`);

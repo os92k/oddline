@@ -184,18 +184,13 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ev .tx .q{display:block;color:var(--ink2);font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev .tx .tm{display:block;color:var(--ink2);font-size:11px;margin-top:2px}
 
-/* momentum: is this video going viral, rising, steady, slowing or dead? */
-.mo{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;cursor:help;
-  color:var(--mc);background:color-mix(in srgb,var(--mc) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mc) 30%,transparent)}
-.mo .sc{opacity:.7;font-weight:500}
+/* momentum: is this video going viral, rising, steady, slowing or dead? (plain coloured label, no boxes) */
+.mo{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;cursor:help;color:var(--mc)}
+.mo::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--mc)}
+.mo .sc{opacity:.6;font-weight:500}
 .mo-viral{--mc:#FF6B3D}.mo-rising{--mc:var(--lime)}.mo-steady{--mc:var(--lilac)}.mo-new{--mc:var(--ink2)}.mo-slowing{--mc:#E8B04B}.mo-dead{--mc:#77736B}
-.row[class*="mo-"]{box-shadow:inset 3px 0 0 var(--mc)}
-.row.mo-viral{background:color-mix(in srgb,#FF6B3D 7%,transparent)}
-.row.mo-viral .mo{animation:moPulse 1.8s var(--ease) infinite}
-@keyframes moPulse{50%{box-shadow:inset 0 0 0 1px #FF6B3D,0 0 14px rgba(255,107,61,.45)}}
 .row.mo-dead .th img{filter:grayscale(1) brightness(.75)}
-.row.mo-dead .tt{color:var(--ink2)}
-.ev[class*="mo-"] .nd{background:color-mix(in srgb,var(--mc) 22%,var(--s2));color:var(--mc);box-shadow:0 0 0 1px color-mix(in srgb,var(--mc) 40%,transparent)}
+.ev[class*="mo-"] .nd{color:var(--mc)}
 .ev[class*="mo-"] .tx .vt{color:var(--mc)}
 .ev .moe{margin-left:4px;font-size:12px}
 .row .o2{margin-top:3px;opacity:.85}
@@ -665,7 +660,7 @@ function renderSide(){
     ${tile("Following", fmt.format(all[plat].channel.following || 0), "")}
     ${tile("Avg views / post", P.length ? compact.format(Math.round(views / P.length)) : "0", `last ${P.length} posts`)}
     ${tile("Engagement", views ? ((likes + cm + spreadN) / views * 100).toFixed(1) + "%" : "0%", "likes, comments, shares, saves / views")}
-    ${tile("Shares & saves", fmt.format(spreadN), EXTRA[plat].map(k => `${fmt.format(data.totals[k] || 0)} ${EXTRA_NAME[k].toLowerCase()}`).join(" · "))}
+    ${tile("Shares & saves", fmt.format(spreadN), EXTRA[plat].filter(k => k !== "follows").map(k => `${fmt.format(data.totals[k] || 0)} ${EXTRA_NAME[k].toLowerCase()}`).join(" · "))}
   </div>${best ? `<div class="note"><b>Top post</b> · ${esc(best.title)} · ${fmt.format(best.views)} views</div>` : ""}`;
 }
 
@@ -801,15 +796,15 @@ function evText(e){
     case "save": return `<b>${e.count === 1 ? "New save" : fmt.format(e.count) + " new saves"}</b>${vt}`;
     case "repost": return `<b>${e.count === 1 ? "New repost" : fmt.format(e.count) + " new reposts"}</b>${vt}`;
     case "comment": return `<b>${esc(e.author)}</b> commented${vt}<span class="q">“${esc(e.text)}”</span>`;
-    case "sub": return `<b>${e.count === 1 ? "New " + fan : fmt.format(e.count) + " new " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
+    case "sub": return `<b>${e.count === 1 ? "New " + fan : fmt.format(e.count) + " new " + fan + "s"}</b> · now ${fmt.format(e.total)}${e.title ? ` · likely from <span class="vt">${esc(e.title)}</span>` : ""}`;
     case "unsub": return `<b>${e.count === 1 ? "Lost a " + fan : "Lost " + e.count + " " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
     default: return esc(e.type);
   }
 }
 // Extra counters each platform reports per post (TikTok's API has shares only; YouTube via Analytics, ~1 day behind).
-const EXTRA = {youtube:["shares","saves"], instagram:["shares","saves","reposts"], tiktok:["shares"], all:[]};
-const EXTRA_ICON = {shares:"share", saves:"save", reposts:"repost"};
-const EXTRA_NAME = {shares:"Shares", saves:"Saves", reposts:"Reposts"};
+const EXTRA = {youtube:["shares","saves","follows"], instagram:["shares","saves","reposts","follows"], tiktok:["shares","follows"], all:[]};
+const EXTRA_ICON = {shares:"share", saves:"save", reposts:"repost", follows:"sub"};
+const EXTRA_NAME = {shares:"Shares", saves:"Saves", reposts:"Reposts", follows:"Followers this video brought (YouTube: reported; Instagram/TikTok: estimated from which video was getting views when they followed)"};
 const MO_LEVELS = ["viral","rising","steady","new","slowing","dead"];
 // Colour an element by momentum level (keeps its other classes).
 function moClass(el, level){ MO_LEVELS.forEach(l => el.classList.toggle("mo-" + l, l === level)); }

@@ -45,13 +45,13 @@ async function ytEngagement() {
   if (c && Date.now() - c.t < 3 * 3600_000) return c.d;
   try {
     const u = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
-    const p = { ids: "channel==MINE", startDate: "2005-01-01", endDate: new Date().toISOString().slice(0, 10), metrics: "shares,videosAddedToPlaylists", dimensions: "video", sort: "-shares", maxResults: "200" };
+    const p = { ids: "channel==MINE", startDate: "2005-01-01", endDate: new Date().toISOString().slice(0, 10), metrics: "shares,videosAddedToPlaylists,subscribersGained", dimensions: "video", sort: "-shares", maxResults: "200" };
     for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v);
     const r = await fetch(u, { headers: { Authorization: `Bearer ${await accessToken()}` } });
     const j = await r.json();
     if (!r.ok) throw new Error(j?.error?.message || String(r.status));
     const d = {};
-    for (const [id, sh, sv] of j.rows || []) d[id] = { shares: n(sh), saves: n(sv) };
+    for (const [id, sh, sv, sg] of j.rows || []) d[id] = { shares: n(sh), saves: n(sv), follows: n(sg) };
     await s.setJSON("ytEng", { t: Date.now(), d });
     return d;
   } catch (e) {
@@ -125,6 +125,7 @@ export async function collect() {
       comments: n(v.statistics?.commentCount),
       shares: n(eng[v.id]?.shares),
       saves: n(eng[v.id]?.saves),
+      followsReported: n(eng[v.id]?.follows), // subscribers gained from this video (YouTube Analytics)
     })),
     comments,
   };
@@ -207,6 +208,26 @@ export async function record(raw, platform = "youtube") {
   const lastViewed = await get("lastViewed", {});
   for (const e of events) if (e.type === "view") lastViewed[e.videoId] = e.t;
 
+  // Which video brought new followers? Platforms (except YouTube Analytics) don't say, so credit them
+  // to the videos that got views in the same pull, split by their share of those views.
+  // If nothing got views, credit the video viewed most recently in the last hour.
+  const vfollows = await get("vfollows", {});
+  const subEv = events.find((e) => e.type === "sub");
+  if (subEv) {
+    const viewEv = events.filter((e) => e.type === "view");
+    let credit = viewEv.map((e) => [e.videoId, e.count]);
+    if (!credit.length) {
+      const [id, t] = Object.entries(lastViewed).sort((a, b) => b[1] - a[1])[0] || [];
+      if (id && cur.t - t < 3600_000) credit = [[id, 1]];
+    }
+    const total = credit.reduce((a, [, c]) => a + c, 0);
+    for (const [id, c] of credit) vfollows[id] = Math.round(((vfollows[id] || 0) + (subEv.count * c) / total) * 100) / 100;
+    const top = credit.sort((a, b) => b[1] - a[1])[0];
+    if (top) { const v = cur.videos.find((x) => x.id === top[0]); if (v) { subEv.videoId = v.id; subEv.title = v.title; } }
+  }
+  // Followers per video: YouTube's own number when it has one, else our estimate.
+  for (const v of cur.videos) v.follows = Math.max(n(v.followsReported), Math.round(vfollows[v.id] || 0));
+
   const log = (await get("events", [])).concat(events).slice(-MAX_EVENTS);
   const snaps = (await get("snapshots", [])).filter((s) => s.t > Date.now() - KEEP_SNAPSHOTS_MS);
   const lastSnap = snaps[snaps.length - 1];
@@ -233,8 +254,9 @@ export async function record(raw, platform = "youtube") {
     s.setJSON("lastViewed", lastViewed),
     s.setJSON("snapshots", snaps),
     vhChanged ? s.setJSON("vhist", vhist) : null,
+    subEv ? s.setJSON("vfollows", vfollows) : null,
   ]);
-  return { latest: cur, events: log, lastViewed, snapshots: snaps, vhist };
+  return { latest: cur, events: log, lastViewed, snapshots: snaps, vhist, vfollows };
 }
 
 export async function clearEvents(platform = "youtube") {
@@ -242,17 +264,18 @@ export async function clearEvents(platform = "youtube") {
 }
 
 export async function loadState(platform = "youtube") {
-  const [latest, events, lastViewed, snapshots, vhist] = await Promise.all([
+  const [latest, events, lastViewed, snapshots, vhist, vfollows] = await Promise.all([
     get(platform, "latest", null),
     get(platform, "events", []),
     get(platform, "lastViewed", {}),
     get(platform, "snapshots", []),
     get(platform, "vhist", {}),
+    get(platform, "vfollows", {}),
   ]);
-  return { latest, events, lastViewed, snapshots, vhist };
+  return { latest, events, lastViewed, snapshots, vhist, vfollows };
 }
 
-export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = {} }) {
+export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = {}, vfollows = {} }) {
   const live = latest;
   const titles = Object.fromEntries(live.videos.map((v) => [v.id, v.title]));
   const urls = Object.fromEntries(live.videos.map((v) => [v.id, v.url]));
@@ -262,6 +285,7 @@ export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = 
     // When it went (or goes) public: scheduled time, else upload time.
     liveAt: v.publishAt || v.uploadedAt,
     lastViewedAt: lastViewed[v.id] || null,
+    follows: Math.max(n(v.followsReported), Math.round(vfollows[v.id] || 0)),
   }));
   // Momentum: re-scored on every refresh (views, likes, comments, last view, vs. the channel's normal pace).
   const mo = scoreAll(videos, vhist, Date.now());
