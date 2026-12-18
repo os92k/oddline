@@ -1,6 +1,7 @@
 // Shared data layer for the ODDLINE live dashboard.
 // Every pull is compared with the previous one to produce live events
 // (new views, likes, comments, subscribers, videos going live).
+import { updateHistory, scoreAll } from "./momentum.mjs";
 import { getStore } from "@netlify/blobs";
 
 const YT = "https://www.googleapis.com/youtube/v3";
@@ -193,13 +194,19 @@ export async function record(raw, platform = "youtube") {
     });
   }
 
+  // Per-video history for the momentum score (only written when a 10-minute point is added).
+  const vhist = await get("vhist", {});
+  const postedNow = cur.videos.filter((v) => statusOf(v) === "posted").map((v) => ({ ...v, liveAt: v.publishAt || v.uploadedAt }));
+  const vhChanged = updateHistory(vhist, postedNow, cur.t);
+
   await Promise.all([
     s.setJSON("peaks", peaks),
     s.setJSON("events", log),
     s.setJSON("lastViewed", lastViewed),
     s.setJSON("snapshots", snaps),
+    vhChanged ? s.setJSON("vhist", vhist) : null,
   ]);
-  return { latest: cur, events: log, lastViewed, snapshots: snaps };
+  return { latest: cur, events: log, lastViewed, snapshots: snaps, vhist };
 }
 
 export async function clearEvents(platform = "youtube") {
@@ -207,16 +214,17 @@ export async function clearEvents(platform = "youtube") {
 }
 
 export async function loadState(platform = "youtube") {
-  const [latest, events, lastViewed, snapshots] = await Promise.all([
+  const [latest, events, lastViewed, snapshots, vhist] = await Promise.all([
     get(platform, "latest", null),
     get(platform, "events", []),
     get(platform, "lastViewed", {}),
     get(platform, "snapshots", []),
+    get(platform, "vhist", {}),
   ]);
-  return { latest, events, lastViewed, snapshots };
+  return { latest, events, lastViewed, snapshots, vhist };
 }
 
-export function buildDashboard({ latest, events, lastViewed, snapshots }) {
+export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = {} }) {
   const live = latest;
   const titles = Object.fromEntries(live.videos.map((v) => [v.id, v.title]));
   const urls = Object.fromEntries(live.videos.map((v) => [v.id, v.url]));
@@ -227,6 +235,9 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     liveAt: v.publishAt || v.uploadedAt,
     lastViewedAt: lastViewed[v.id] || null,
   }));
+  // Momentum: re-scored on every refresh (views, likes, comments, last view, vs. the channel's normal pace).
+  const mo = scoreAll(videos, vhist, Date.now());
+  for (const v of videos) if (mo.byId[v.id]) v.momentum = mo.byId[v.id];
   const posted = videos.filter((v) => v.status === "posted");
   const sum = (k) => posted.reduce((a, v) => a + v[k], 0);
   const DAY = 86400000;
@@ -256,7 +267,9 @@ export function buildDashboard({ latest, events, lastViewed, snapshots }) {
     comments: (live.comments || [])
       .filter((c) => !c.authorChannelId || c.authorChannelId !== live.channel.id) // hide your own comments
       .map((c) => ({ ...c, videoTitle: titles[c.videoId] || "", videoUrl: urls[c.videoId] || c.videoUrl || null })),
-    events: events.slice(-MAX_EVENTS).reverse(),
+    // Each Activity item carries its video's current momentum, so it can be coloured.
+    events: events.slice(-MAX_EVENTS).reverse().map((e) => (e.videoId && mo.byId[e.videoId] ? { ...e, mo: mo.byId[e.videoId].level } : e)),
+    momentumPace: Math.round(mo.pace * 10) / 10,
     series,
   };
 }

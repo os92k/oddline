@@ -183,6 +183,21 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ev .tx .vt{color:var(--pale)}
 .ev .tx .q{display:block;color:var(--ink2);font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev .tx .tm{display:block;color:var(--ink2);font-size:11px;margin-top:2px}
+
+/* momentum: is this video going viral, rising, steady, slowing or dead? */
+.mo{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 6px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;cursor:help;
+  color:var(--mc);background:color-mix(in srgb,var(--mc) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mc) 30%,transparent)}
+.mo .sc{opacity:.7;font-weight:500}
+.mo-viral{--mc:#FF6B3D}.mo-rising{--mc:var(--lime)}.mo-steady{--mc:var(--lilac)}.mo-new{--mc:var(--ink2)}.mo-slowing{--mc:#E8B04B}.mo-dead{--mc:#77736B}
+.row[class*="mo-"]{box-shadow:inset 3px 0 0 var(--mc)}
+.row.mo-viral{background:color-mix(in srgb,#FF6B3D 7%,transparent)}
+.row.mo-viral .mo{animation:moPulse 1.8s var(--ease) infinite}
+@keyframes moPulse{50%{box-shadow:inset 0 0 0 1px #FF6B3D,0 0 14px rgba(255,107,61,.45)}}
+.row.mo-dead .th img{filter:grayscale(1) brightness(.75)}
+.row.mo-dead .tt{color:var(--ink2)}
+.ev[class*="mo-"] .nd{background:color-mix(in srgb,var(--mc) 22%,var(--s2));color:var(--mc);box-shadow:0 0 0 1px color-mix(in srgb,var(--mc) 40%,transparent)}
+.ev[class*="mo-"] .tx .vt{color:var(--mc)}
+.ev .moe{margin-left:4px;font-size:12px}
 .ty-view .nd{color:var(--lilac);background:rgba(185,136,213,.15)}
 .ty-like .nd{color:var(--sage);background:rgba(181,212,106,.14)}
 .ty-comment .nd{color:var(--pale);background:rgba(220,196,234,.13)}
@@ -714,12 +729,13 @@ function renderList(){
     if (isNew){
       row = document.createElement("div"); row.className = "row"; row.dataset.id = v.id;
       row.innerHTML = `<div class="rank"></div><div class="th"><img alt=""></div>
-        <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="pbw"></span><span class="when"></span><span class="seenwrap"></span></div><div class="vbar"><i></i></div></div>
+        <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="pbw"></span><span class="mo"></span><span class="when"></span><span class="seenwrap"></span></div><div class="vbar"><i></i></div></div>
         <div class="nums"><div class="v"><span class="gain"></span><span class="n" data-v="${v.views}">${fmt.format(v.views)}</span><small>views</small></div>
           <div class="o"><span>${icon("like")}<b class="lk" data-v="${v.likes}">${fmt.format(v.likes)}</b></span><span>${icon("comment")}<b class="cmn" data-v="${v.comments}">${fmt.format(v.comments)}</b></span></div></div>`;
       if (!first) row.classList.add("fresh");
     }
     row.querySelector(".rank").textContent = i + 1;
+    setMo(row, row.querySelector(".mo"), v.momentum);
     const img = row.querySelector("img"); if (img.getAttribute("src") !== v.thumbnail) img.src = v.thumbnail || "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
     const a = row.querySelector(".tt"); a.textContent = v.title; a.href = v.url || "#";
     row.querySelector(".pbw").innerHTML = plat === "all" ? `<span class="pb" title="${PLAT[v.plat].name}" style="margin:0">${pico(v.plat)}</span>` : "";
@@ -775,6 +791,16 @@ function evText(e){
     default: return esc(e.type);
   }
 }
+const MO_LEVELS = ["viral","rising","steady","new","slowing","dead"];
+// Colour an element by momentum level (keeps its other classes).
+function moClass(el, level){ MO_LEVELS.forEach(l => el.classList.toggle("mo-" + l, l === level)); }
+function setMo(row, chip, m){
+  moClass(row, m?.level);
+  if (!m){ chip.hidden = true; return; }
+  chip.hidden = false; moClass(chip, m.level);
+  chip.title = `${m.label} · score ${m.score}/100\n${m.why}\nRe-checked on every refresh against your normal pace (${data.momentumPace ?? "?"} views/hour).`;
+  chip.innerHTML = `${m.emoji} ${m.label} <span class="sc">${m.score}</span>`;
+}
 const SHOWN = new Set(["view","like","comment","sub","unsub"]);
 function renderEvents(){
   const allEv = data.events.filter(e => SHOWN.has(e.type)).slice(0, LIMIT.evMax);
@@ -794,7 +820,14 @@ function renderEvents(){
     el.innerHTML = `<span class="nd">${icon(e.type)}</span><div class="tx">${pb(e.plat)}${evText(e)}<span class="tm" data-ago="${e.t}"></span></div>`;
     box.prepend(el); if (isNew) added++;
   });
-  evs.forEach(e => box.appendChild(box.querySelector(`[data-id="${e.id}"]`))); // keep newest first
+  evs.forEach(e => {
+    const el = box.querySelector(`[data-id="${e.id}"]`);
+    moClass(el, e.mo); // re-coloured every refresh as the video's status changes
+    const tag = el.querySelector(".moe"), lv = e.mo && e.mo !== "steady" && e.mo !== "new" ? e.mo : null;
+    if (lv){ const em = {viral:"🔥",rising:"🚀",slowing:"📉",dead:"💀"}[lv]; if (tag) tag.textContent = em; else el.querySelector(".tm").insertAdjacentHTML("beforebegin", `<span class="moe" title="This video is ${lv} right now">${em}</span>`); }
+    else tag?.remove();
+    box.appendChild(el); // keep newest first
+  });
   bump("ev", added);
 }
 function bump(which, n){
