@@ -27,7 +27,7 @@ export async function collectInstagram() {
     .filter((x) => x.age >= x.ttl)
     .sort((a, b) => b.age - a.age)
     .slice(0, 8);
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     due.map(async ({ id }) => {
       const d = await ig(`${id}/insights`, { params: { metric: "views" } });
       const m = d.data?.[0];
@@ -35,6 +35,11 @@ export async function collectInstagram() {
     }),
   );
   await viewStore().setJSON("igViews", cache);
+  // Don't hide failures: if no views call worked, report why (usually the insights
+  // permission is missing) so the dashboard says so instead of showing 0 views.
+  const failed = results.filter((r) => r.status === "rejected");
+  const viewsError = due.length && failed.length === results.length ? failed[0].reason?.message || String(failed[0].reason) : null;
+  if (viewsError) console.warn("Instagram views unavailable:", viewsError);
 
   const comments = media
     .flatMap((m) =>
@@ -56,6 +61,7 @@ export async function collectInstagram() {
 
   return {
     t: now,
+    viewsError,
     channel: {
       id: String(me.user_id || me.id),
       title: me.name || me.username,

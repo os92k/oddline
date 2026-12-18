@@ -41,6 +41,10 @@ Limits: 100 API posts per 24 hours. Video must be a public direct link (MP4/MOV,
 If the dashboard says Instagram login is not available for your app, do this instead of steps 3-5:
 1. The Instagram account must be Business or Creator and be in your business portfolio.
 2. **API setup with Unified login** > **Create a new configuration** (system user token, expiry Never, Instagram account). Copy the configuration ID.
+   Permissions in the configuration: `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments` and
+   **`instagram_manage_insights`**. Without the last one, likes and comments work but views stay empty
+   (the dashboard shows "Views unavailable"). In this mode the code's `IG_SCOPES` list is not used: only the configuration counts.
+   The system user also needs insights access to the Instagram account in Business Settings.
 3. Register `https://YOUR-SITE/api/connect/instagram/callback` as the redirect URL.
 4. Netlify variables: `IG_CONFIG_ID` (configuration ID), `IG_APP_ID` and `IG_APP_SECRET` (from App settings > Basic). Redeploy, then Connect from the dashboard.
 
@@ -89,3 +93,4 @@ A failure on Instagram or TikTok never undoes the YouTube upload; the AI is told
 | Instagram "media could not be processed" | Link must be a direct MP4/MOV file; H.264 + AAC |
 | TikTok "privacy not allowed" | Use `SELF_ONLY` until the app is audited; `tt_creator_info` lists what is allowed |
 | Dashboard shows an error for one platform | Click the icon > Reconnect |
+| Instagram "Views unavailable" / views stuck at 0 | The token has no insights permission. Unified Login: add `instagram_manage_insights` to the configuration, then Reconnect and accept every permission |

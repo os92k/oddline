@@ -42,6 +42,7 @@ async function one(name) {
   dash.queue = await queueFor(name);
   dash.counts.scheduled += dash.queue.filter((q) => q.status !== "failed").length;
   if (warning) dash.warning = warning;
+  if (state.latest?.viewsError) dash.notice = `Views unavailable: ${state.latest.viewsError}`;
   return { connected: true, ...dash };
 }
 

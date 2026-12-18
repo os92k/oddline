@@ -454,7 +454,9 @@ function applyView(){
   if (bad){ data = null; if (plat === "all") $("connect").innerHTML = `<svg class="big-i" viewBox="0 0 24 24">${PLAT.all.ic}</svg><h2>Nothing connected yet</h2><p>Pick a platform icon above and connect it.</p>`; else renderConnect(); $("warn").hidden = true; return; }
   data = d;
   const w = plat === "all" ? "" : all[plat].warning;
-  $("warn").hidden = !w; $("warn").textContent = w ? `${PLAT[plat].name}: couldn't refresh (${w}). Showing the last numbers.` : "";
+  const note = plat === "all" ? "" : all[plat].notice;
+  const msgs = [w && `${PLAT[plat].name}: couldn't refresh (${w}). Showing the last numbers.`, note && `${PLAT[plat].name}: ${note}`].filter(Boolean);
+  $("warn").hidden = !msgs.length; $("warn").textContent = msgs.join(" ");
   render();
 }
 
