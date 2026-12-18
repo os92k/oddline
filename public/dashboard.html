@@ -456,7 +456,9 @@ function applyView(){
   const w = plat === "all" ? "" : all[plat].warning;
   const note = plat === "all" ? "" : all[plat].notice;
   const msgs = [w && `${PLAT[plat].name}: couldn't refresh (${w}). Showing the last numbers.`, note && `${PLAT[plat].name}: ${note}`].filter(Boolean);
-  $("warn").hidden = !msgs.length; $("warn").textContent = msgs.join(" ");
+  $("warn").hidden = !msgs.length;
+  $("warn").innerHTML = esc(msgs.join(" ")) + (msgs.length && plat !== "youtube"
+    ? ` <button class="btn ghost" style="margin-left:8px;padding:4px 10px;font-size:12px" onclick="connectPlat('${plat}')">Reconnect ${PLAT[plat].name}</button>` : "");
   render();
 }
 
