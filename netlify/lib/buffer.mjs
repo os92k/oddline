@@ -6,6 +6,8 @@
 // Docs: https://developers.buffer.com
 // Free plan budget: about 1,000 API requests per channel per 30 days, so we call it sparingly.
 
+import { getStore } from "@netlify/blobs";
+
 const API = "https://api.buffer.com";
 const UP = "https://uploads.buffer.com";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,10 +30,14 @@ async function gql(query) {
   return d.data;
 }
 
-// Organization + TikTok channel. Set BUFFER_ORG_ID / BUFFER_TIKTOK_CHANNEL_ID to skip these lookups.
+// Organization + TikTok channel. Looked up once, then saved in Blobs so cold starts don't spend
+// 2 API requests each time (free budget). Set BUFFER_ORG_ID / BUFFER_TIKTOK_CHANNEL_ID to skip entirely.
+const idStore = () => getStore({ name: "oddline-buffer", consistency: "strong" });
 let ids = null;
 export async function bufferIds() {
   if (ids) return ids;
+  const saved = await idStore().get("ids", { type: "json" }).catch(() => null);
+  if (saved?.org && saved?.channel && saved.key === apiKey().slice(-6)) return (ids = saved);
   let org = (process.env.BUFFER_ORG_ID || "").trim();
   if (!org) {
     const d = await gql(`query { account { organizations { id name } } }`);
@@ -48,7 +54,8 @@ export async function bufferIds() {
     channel = c.id;
     name = c.displayName || c.name;
   }
-  ids = { org, channel, name };
+  ids = { org, channel, name, key: apiKey().slice(-6) }; // a new API key triggers a fresh lookup
+  await idStore().setJSON("ids", ids).catch(() => {});
   return ids;
 }
 
