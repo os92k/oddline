@@ -138,8 +138,22 @@ async function pushToBuffer(post, save) {
 
 // Runs every BUFFER_CHECK_MINUTES (and right after a new TikTok post is queued). One Buffer call:
 // 1. posts Buffer has published (or failed) are marked here, 2. Buffer is topped up to bufferMax().
+// True when a post handed to Buffer reached its time (+3 min) after the last Buffer check,
+// so the scheduler checks right away instead of waiting for the regular interval.
+export async function bufferPostJustDue() {
+  const now = Date.now();
+  const handed = (await listPosts({ platform: "tiktok" })).filter((p) => p.status === "in_buffer" && p.result?.bufferDueAt);
+  if (!handed.length) return false;
+  const last = (await store().get("meta:lastBufferFeed", { type: "json" }))?.t || 0;
+  return handed.some((p) => {
+    const ready = new Date(p.result.bufferDueAt).getTime() + 3 * 60_000;
+    return ready <= now && ready > last && now - ready < 6 * 3600_000;
+  });
+}
+
 export async function feedBuffer(origin) {
   if (!bufferEnabled()) return "Buffer is off (set BUFFER_API_KEY).";
+  await store().setJSON("meta:lastBufferFeed", { t: Date.now() });
   const all = (await listPosts({ platform: "tiktok" })).filter(viaBuffer);
   const waiting = all.filter((p) => p.status === "scheduled");
   const handed = all.filter((p) => p.status === "in_buffer");
