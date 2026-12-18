@@ -5,7 +5,9 @@
 
 const H = 3600_000;
 
-// ---------- history (stored per platform as { [videoId]: [[t, views, likes, comments], ...] }) ----------
+// ---------- history (stored per platform as { [videoId]: [[t, views, likes, comments, spread], ...] }) ----------
+// spread = shares + saves + reposts (what each platform reports).
+const spread = (v) => (v.shares || 0) + (v.saves || 0) + (v.reposts || 0);
 
 // Add a point every 10 minutes; keep every point for 24h, then one per hour, up to 7 days.
 // A video seen for the first time within 48h of posting gets a starting point of 0 at its post time,
@@ -19,11 +21,11 @@ export function updateHistory(vhist, videos, t) {
     if (!arr) {
       arr = vhist[v.id] = [];
       const liveAt = new Date(v.liveAt).getTime();
-      if (liveAt && t - liveAt < 48 * H && t - liveAt > 60_000) arr.push([liveAt, 0, 0, 0]);
+      if (liveAt && t - liveAt < 48 * H && t - liveAt > 60_000) arr.push([liveAt, 0, 0, 0, 0]);
     }
     const last = arr[arr.length - 1];
     if (!last || t - last[0] >= 10 * 60_000) {
-      arr.push([t, v.views, v.likes, v.comments]);
+      arr.push([t, v.views, v.likes, v.comments, spread(v)]);
       changed = true;
     }
   }
@@ -59,7 +61,7 @@ function gained(points, now, ms) {
   const full = !!base;
   base ||= points[0];
   const spanH = Math.max((cur[0] - base[0]) / H, 1 / 60);
-  return { views: cur[1] - base[1], likes: cur[2] - base[2], comments: cur[3] - base[3], spanH, full };
+  return { views: cur[1] - base[1], likes: cur[2] - base[2], comments: cur[3] - base[3], spread: (cur[4] || 0) - (base[4] || 0), spanH, full };
 }
 
 const f = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString("en-US");
@@ -86,11 +88,14 @@ export const LEVELS = {
 export function momentum(v, hist, pace, now) {
   const points = [...(hist || [])];
   const last = points[points.length - 1];
-  if (!last || last[0] < now - 60_000 || last[1] !== v.views) points.push([now, v.views, v.likes, v.comments]);
+  const sp = spread(v);
+  if (!last || last[0] < now - 60_000 || last[1] !== v.views) points.push([now, v.views, v.likes, v.comments, sp]);
   const ageH = Math.max((now - new Date(v.liveAt).getTime()) / H, 0);
   const histH = points.length > 1 ? (now - points[0][0]) / H : 0;
   const sinceView = v.lastViewedAt ? (now - v.lastViewedAt) / H : null;
-  const er = v.views ? (v.likes + v.comments) / v.views : 0;
+  // Engagement: shares, saves and reposts count double (strongest sign a video is spreading).
+  const er = v.views ? (v.likes + v.comments + 2 * sp) / v.views : 0;
+  const spreadRate = v.views ? sp / v.views : 0;
 
   const g1 = gained(points, now, H), g6 = gained(points, now, 6 * H), g24 = gained(points, now, 24 * H);
   const known = histH >= 0.75; // enough history to measure speed
@@ -105,6 +110,7 @@ export function momentum(v, hist, pace, now) {
     let score = 50 + 18 * Math.log2(Math.max(ratio, 0.05)) + 8 * Math.log2(Math.min(Math.max(trend, 0.25), 4)) + Math.min(er * 100, 15);
     const [lo, hi] = { viral: [85, 100], rising: [60, 90], steady: [35, 65], new: [40, 60], slowing: [12, 40], dead: [0, 8] }[level];
     score = Math.round(Math.min(Math.max(score, lo), hi));
+    if ((level === "viral" || level === "rising") && sp > 0 && !why.includes("shares/saves")) why += ` · ${f(sp)} share${sp === 1 ? "" : "s"}/saves`;
     return { level, ...LEVELS[level], score, why, r1: Math.round(r1 * 10) / 10, r24: Math.round(r24 * 10) / 10 };
   };
   const pct = (er * 100).toFixed(1) + "%";
@@ -128,8 +134,11 @@ export function momentum(v, hist, pace, now) {
   // 4. Rising: above normal and speeding up, or strong engagement while still getting views.
   if ((ratio >= 1.5 && trend >= 1.1 && r1 >= 2) || (ratio >= 2.5 && r1 >= 3))
     return out("rising", `${f(r1)} views/hour · ${x(ratio)} normal${trend > 1.2 ? " · speeding up" : ""}`);
+  const g6s = histH >= 1 ? g6.spread : 0;
+  if (g6s >= 3 && spreadRate >= 0.02 && r1 > 0)
+    return out("rising", `being shared · +${g6s} shares/saves in ${Math.max(1, Math.round(g6.spanH))}h · ${(spreadRate * 100).toFixed(1)}% of viewers`);
   if (er >= 0.08 && v.views >= 20 && r1 > 0 && ratio >= 0.8)
-    return out("rising", `${pct} like + comment rate · still getting views`);
+    return out("rising", `${pct} engagement (likes, comments, shares, saves) · still getting views`);
 
   // 5. Slowing: clearly losing speed after the first hours.
   const lastDay = `${f(g24.views)} views in the last ${g24.full ? "24h" : Math.max(1, Math.round(g24.spanH)) + "h"}`;

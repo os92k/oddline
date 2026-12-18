@@ -9,16 +9,20 @@ const firstLine = (s, d) => String(s || "").split("\n")[0].trim().slice(0, 90) |
 
 // Instagram only reports views one post at a time, so cache them: the newest posts refresh
 // often, older ones rarely, and at most 8 insight calls run per pull (keeps rate limits happy).
+let igNoEngFields = 0;
 const viewStore = () => getStore({ name: "oddline-dashboard-instagram", consistency: "strong" });
 
 export async function collectInstagram() {
   const me = await igAccount();
-  const page = await ig("me/media", {
-    params: {
-      fields: "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,comments.limit(5){id,text,username,timestamp,like_count}",
-      limit: 25,
-    },
-  });
+  // Shares, saves and reposts are plain post fields (since June 2026). If this account's API version
+  // doesn't know them yet, fall back to the old field list so the dashboard keeps working.
+  const base = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,comments.limit(5){id,text,username,timestamp,like_count}";
+  let page;
+  if (!igNoEngFields) {
+    try { page = await ig("me/media", { params: { fields: base + ",shares_count,saved_count,reposts_count", limit: 25 } }); }
+    catch (e) { console.warn("Instagram shares/saves/reposts unavailable:", e.message); igNoEngFields = Date.now(); }
+  } else if (Date.now() - igNoEngFields > 6 * 3600_000) igNoEngFields = 0; // try again later
+  page ||= await ig("me/media", { params: { fields: base, limit: 25 } });
   const media = page.data || [];
   const cache = (await viewStore().get("igViews", { type: "json" })) ?? {};
   const now = Date.now();
@@ -83,6 +87,9 @@ export async function collectInstagram() {
       views: n(cache[m.id]?.v),
       likes: n(m.like_count),
       comments: n(m.comments_count),
+      shares: n(m.shares_count),
+      saves: n(m.saved_count),
+      reposts: n(m.reposts_count),
     })),
     comments,
   };
@@ -119,6 +126,7 @@ export async function collectTikTok() {
       views: n(v.view_count),
       likes: n(v.like_count),
       comments: n(v.comment_count),
+      shares: n(v.share_count), // TikTok's public API has shares only (no saves or reposts)
     })),
     comments: [], // TikTok's public API has no comment endpoint
   };

@@ -198,8 +198,12 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .ev[class*="mo-"] .nd{background:color-mix(in srgb,var(--mc) 22%,var(--s2));color:var(--mc);box-shadow:0 0 0 1px color-mix(in srgb,var(--mc) 40%,transparent)}
 .ev[class*="mo-"] .tx .vt{color:var(--mc)}
 .ev .moe{margin-left:4px;font-size:12px}
+.row .o2{margin-top:3px;opacity:.85}
+.row .o2:empty{display:none}
 .ty-view .nd{color:var(--lilac);background:rgba(185,136,213,.15)}
 .ty-like .nd{color:var(--sage);background:rgba(181,212,106,.14)}
+.ty-share .nd,.ty-repost .nd{color:var(--lime);background:rgba(201,240,57,.13)}
+.ty-save .nd{color:var(--pale);background:rgba(220,196,234,.14)}
 .ty-comment .nd{color:var(--pale);background:rgba(220,196,234,.13)}
 .ty-sub .nd{color:var(--bg);background:var(--lime)}
 .ty-unsub .nd{color:var(--orange);background:rgba(224,122,79,.15)}
@@ -357,6 +361,9 @@ const ICON = {
   view:'<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
   like:'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
   comment:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  save:'<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
+  repost:'<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   sub:'<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
   unsub:'<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="23" y1="11" x2="17" y2="11"/>',
   live:'<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.5M7.8 16.2a6 6 0 0 1 0-8.5M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
@@ -650,13 +657,15 @@ function renderSide(){
     return;
   }
   eye.textContent = PLAT[plat].name; h.textContent = "Account snapshot";
+  const spreadN = (data.totals.shares || 0) + (data.totals.saves || 0) + (data.totals.reposts || 0);
   const best = [...P].sort((a, b) => b.views - a.views)[0];
   const tile = (l, n, c) => `<div class="tile"><div class="l">${l}</div><div class="n">${n}</div><div class="c">${c || ""}</div></div>`;
   box.innerHTML = `<div class="tiles">
     ${tile("Posts", fmt.format(data.channel.videoCount), `${data.counts.scheduled} scheduled`)}
     ${tile("Following", fmt.format(all[plat].channel.following || 0), "")}
     ${tile("Avg views / post", P.length ? compact.format(Math.round(views / P.length)) : "0", `last ${P.length} posts`)}
-    ${tile("Engagement", views ? ((likes + cm) / views * 100).toFixed(1) + "%" : "0%", "likes + comments / views")}
+    ${tile("Engagement", views ? ((likes + cm + spreadN) / views * 100).toFixed(1) + "%" : "0%", "likes, comments, shares, saves / views")}
+    ${tile("Shares & saves", fmt.format(spreadN), EXTRA[plat].map(k => `${fmt.format(data.totals[k] || 0)} ${EXTRA_NAME[k].toLowerCase()}`).join(" · "))}
   </div>${best ? `<div class="note"><b>Top post</b> · ${esc(best.title)} · ${fmt.format(best.views)} views</div>` : ""}`;
 }
 
@@ -731,7 +740,8 @@ function renderList(){
       row.innerHTML = `<div class="rank"></div><div class="th"><img alt=""></div>
         <div style="min-width:0"><a class="tt" target="_blank" rel="noopener"></a><div class="meta"><span class="pbw"></span><span class="mo"></span><span class="when"></span><span class="seenwrap"></span></div><div class="vbar"><i></i></div></div>
         <div class="nums"><div class="v"><span class="gain"></span><span class="n" data-v="${v.views}">${fmt.format(v.views)}</span><small>views</small></div>
-          <div class="o"><span>${icon("like")}<b class="lk" data-v="${v.likes}">${fmt.format(v.likes)}</b></span><span>${icon("comment")}<b class="cmn" data-v="${v.comments}">${fmt.format(v.comments)}</b></span></div></div>`;
+          <div class="o"><span>${icon("like")}<b class="lk" data-v="${v.likes}">${fmt.format(v.likes)}</b></span><span>${icon("comment")}<b class="cmn" data-v="${v.comments}">${fmt.format(v.comments)}</b></span></div>
+          <div class="o o2">${EXTRA[v.plat || plat].map(k => `<span title="${EXTRA_NAME[k]}">${icon(EXTRA_ICON[k])}<b class="x-${k}" data-v="${v[k] || 0}">${fmt.format(v[k] || 0)}</b></span>`).join("")}</div></div>`;
       if (!first) row.classList.add("fresh");
     }
     row.querySelector(".rank").textContent = i + 1;
@@ -742,12 +752,14 @@ function renderList(){
     const when = row.querySelector(".when"); when.dataset.ago = v.liveAt; when.dataset.pre = "posted ";
     const sw = row.querySelector(".seenwrap"); if (v.lastViewedAt) sw.dataset.seen = v.lastViewedAt; else delete sw.dataset.seen;
     const n = row.querySelector(".n"), prevViews = Number(n.dataset.v);
-    const gained = !isNew && (v.views > prevViews || v.likes > Number(row.querySelector(".lk").dataset.v) || v.comments > Number(row.querySelector(".cmn").dataset.v));
+    const gained = !isNew && (v.views > prevViews || v.likes > Number(row.querySelector(".lk").dataset.v) || v.comments > Number(row.querySelector(".cmn").dataset.v)
+      || EXTRA[v.plat || plat].some(k => (v[k] || 0) > Number(row.querySelector(".x-" + k)?.dataset.v || 0)));
     if (!isNew && v.views > prevViews){
       const g = row.querySelector(".gain"); g.textContent = "+" + fmt.format(v.views - prevViews);
       g.classList.remove("show"); void g.offsetWidth; g.classList.add("show");
     }
     setNum(n, v.views, !isNew); setNum(row.querySelector(".lk"), v.likes, !isNew); setNum(row.querySelector(".cmn"), v.comments, !isNew);
+    for (const k of EXTRA[v.plat || plat]){ const el = row.querySelector(".x-" + k); if (el) setNum(el, v[k] || 0, !isNew); }
     if (gained){ row.classList.add("hot"); setTimeout(() => row.classList.remove("hot"), 2600); }
     list.appendChild(row);
     requestAnimationFrame(() => row.querySelector(".vbar i").style.width = (v.views / max * 100) + "%");
@@ -785,12 +797,19 @@ function evText(e){
   switch (e.type){
     case "view": return `<b>${e.count === 1 ? "New view" : fmt.format(e.count) + " new views"}</b>${vt}`;
     case "like": return `<b>${e.count === 1 ? "New like" : fmt.format(e.count) + " new likes"}</b>${vt}`;
+    case "share": return `<b>${e.count === 1 ? "New share" : fmt.format(e.count) + " new shares"}</b>${vt}`;
+    case "save": return `<b>${e.count === 1 ? "New save" : fmt.format(e.count) + " new saves"}</b>${vt}`;
+    case "repost": return `<b>${e.count === 1 ? "New repost" : fmt.format(e.count) + " new reposts"}</b>${vt}`;
     case "comment": return `<b>${esc(e.author)}</b> commented${vt}<span class="q">“${esc(e.text)}”</span>`;
     case "sub": return `<b>${e.count === 1 ? "New " + fan : fmt.format(e.count) + " new " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
     case "unsub": return `<b>${e.count === 1 ? "Lost a " + fan : "Lost " + e.count + " " + fan + "s"}</b> · now ${fmt.format(e.total)}`;
     default: return esc(e.type);
   }
 }
+// Extra counters each platform reports per post (TikTok's API has shares only; YouTube via Analytics, ~1 day behind).
+const EXTRA = {youtube:["shares","saves"], instagram:["shares","saves","reposts"], tiktok:["shares"], all:[]};
+const EXTRA_ICON = {shares:"share", saves:"save", reposts:"repost"};
+const EXTRA_NAME = {shares:"Shares", saves:"Saves", reposts:"Reposts"};
 const MO_LEVELS = ["viral","rising","steady","new","slowing","dead"];
 // Colour an element by momentum level (keeps its other classes).
 function moClass(el, level){ MO_LEVELS.forEach(l => el.classList.toggle("mo-" + l, l === level)); }
@@ -801,7 +820,7 @@ function setMo(row, chip, m){
   chip.title = `${m.label} · score ${m.score}/100\n${m.why}\nRe-checked on every refresh against your normal pace (${data.momentumPace ?? "?"} views/hour).`;
   chip.innerHTML = `${m.emoji} ${m.label} <span class="sc">${m.score}</span>`;
 }
-const SHOWN = new Set(["view","like","comment","sub","unsub"]);
+const SHOWN = new Set(["view","like","comment","share","save","repost","sub","unsub"]);
 function renderEvents(){
   const allEv = data.events.filter(e => SHOWN.has(e.type)).slice(0, LIMIT.evMax);
   const box = $("events"), evs = open.ev ? allEv : allEv.slice(0, LIMIT.ev);

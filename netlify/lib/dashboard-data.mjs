@@ -37,6 +37,30 @@ async function api(path, params) {
 
 const n = (x) => Number(x || 0);
 
+// Shares and saves (adds to playlists) per video. Only YouTube Analytics has these, and it
+// updates about once a day, so ask at most every 3 hours. Never breaks the dashboard.
+async function ytEngagement() {
+  const s = store("youtube");
+  const c = await s.get("ytEng", { type: "json" }).catch(() => null);
+  if (c && Date.now() - c.t < 3 * 3600_000) return c.d;
+  try {
+    const u = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
+    const p = { ids: "channel==MINE", startDate: "2005-01-01", endDate: new Date().toISOString().slice(0, 10), metrics: "shares,videosAddedToPlaylists", dimensions: "video", sort: "-shares", maxResults: "200" };
+    for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v);
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${await accessToken()}` } });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j?.error?.message || String(r.status));
+    const d = {};
+    for (const [id, sh, sv] of j.rows || []) d[id] = { shares: n(sh), saves: n(sv) };
+    await s.setJSON("ytEng", { t: Date.now(), d });
+    return d;
+  } catch (e) {
+    console.warn("YouTube shares/saves unavailable:", e.message);
+    await s.setJSON("ytEng", { t: Date.now() - 2 * 3600_000, d: c?.d || {} }).catch(() => {}); // retry in 1h
+    return c?.d || {};
+  }
+}
+
 // Live pull from YouTube: channel, latest 50 uploads, latest 25 comments (4 quota units).
 export async function collect() {
   const ch = (await api("channels", { part: "snippet,statistics,contentDetails", mine: true })).items?.[0];
@@ -76,6 +100,7 @@ export async function collect() {
   } catch {
     // Comments are a bonus: never fail the whole dashboard because of them.
   }
+  const eng = await ytEngagement();
   return {
     t: Date.now(),
     channel: {
@@ -98,6 +123,8 @@ export async function collect() {
       views: n(v.statistics?.viewCount),
       likes: n(v.statistics?.likeCount),
       comments: n(v.statistics?.commentCount),
+      shares: n(eng[v.id]?.shares),
+      saves: n(eng[v.id]?.saves),
     })),
     comments,
   };
@@ -126,8 +153,8 @@ function diff(prev, cur) {
   for (const v of cur.videos) {
     const b = before[v.id];
     if (!b || statusOf(v) !== "posted") continue; // hidden/scheduled videos don't count
-    for (const [k, type] of [["views", "view"], ["likes", "like"]]) {
-      const d = v[k] - b[k];
+    for (const [k, type] of [["views", "view"], ["likes", "like"], ["shares", "share"], ["saves", "save"], ["reposts", "repost"]]) {
+      const d = n(v[k]) - n(b[k]);
       if (d > 0) out.push({ type, count: d, videoId: v.id, title: v.title, total: v[k] });
     }
   }
@@ -144,6 +171,7 @@ function diff(prev, cur) {
 // Keep the highest value seen; accept a lower one only if it stays lower for 30 minutes
 // (real drops: spam views removed, a like taken back). Stops fake "+1" events.
 const SETTLE_MS = 30 * 60 * 1000;
+const COUNTERS = ["views", "likes", "comments", "shares", "saves", "reposts"];
 function settleValue(p, value, t) {
   if (!p || value >= p.max) return { max: value, lowSince: null };
   if (!p.lowSince) return { max: p.max, lowSince: t };
@@ -155,9 +183,9 @@ function settle(cur, peaks) {
   const videos = cur.videos.map((v) => {
     const p = peaks[v.id] || {};
     const q = {};
-    for (const k of ["views", "likes", "comments"]) q[k] = settleValue(p[k], v[k], cur.t);
+    for (const k of COUNTERS) q[k] = settleValue(p[k], n(v[k]), cur.t);
     next[v.id] = q;
-    return { ...v, views: q.views.max, likes: q.likes.max, comments: q.comments.max };
+    return { ...v, ...Object.fromEntries(COUNTERS.map((k) => [k, q[k].max])) };
   });
   const sp = settleValue(peaks._subs, cur.channel.subscribers, cur.t);
   next._subs = sp;
@@ -239,7 +267,7 @@ export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = 
   const mo = scoreAll(videos, vhist, Date.now());
   for (const v of videos) if (mo.byId[v.id]) v.momentum = mo.byId[v.id];
   const posted = videos.filter((v) => v.status === "posted");
-  const sum = (k) => posted.reduce((a, v) => a + v[k], 0);
+  const sum = (k) => posted.reduce((a, v) => a + n(v[k]), 0);
   const DAY = 86400000;
   const in90 = posted.filter((v) => live.t - new Date(v.liveAt).getTime() <= 90 * DAY);
   // Old-format points (with a per-video "v" map) used YouTube's lagging channel counter, so skip them.
@@ -251,7 +279,7 @@ export function buildDashboard({ latest, events, lastViewed, snapshots, vhist = 
     updatedAt: new Date(live.t).toISOString(),
     trackingSince: new Date((snapshots.find((s) => s.p) || live).t).toISOString(),
     channel: { ...live.channel, views: Math.max(live.channel.views, viewsNow), videoCount: Math.max(live.channel.videoCount, videos.length) },
-    totals: { subscribers: live.channel.subscribers, views: viewsNow, likes: sum("likes"), comments: sum("comments") },
+    totals: { subscribers: live.channel.subscribers, views: viewsNow, likes: sum("likes"), comments: sum("comments"), shares: sum("shares"), saves: sum("saves"), reposts: sum("reposts") },
     // Inputs for the YouTube Partner Program goals (public Shorts only, last 90 days).
     goals: {
       subscribers: live.channel.subscribers,
