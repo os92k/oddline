@@ -364,7 +364,20 @@ const pb = p => plat === "all" && p ? `<span class="pb" title="${PLAT[p].name}">
 let plat = "youtube", all = null;
 try{ const sv = localStorage.getItem("oddlinePlat"); if (sv && PLAT[sv]) plat = sv; }catch{}
 $("tabs").innerHTML = [...ORDER, "all"].map(p => `<button class="tab" role="tab" data-p="${p}" aria-label="${PLAT[p].name}" title="${PLAT[p].name}">${pico(p)}<span class="lbl">${PLAT[p].name}</span></button>`).join("");
-$("tabs").onclick = e => { const b = e.target.closest(".tab"); if (b) setPlat(b.dataset.p); };
+$("tabs").onclick = e => { const b = e.target.closest(".tab"); if (b){ manualAt = Date.now(); setPlat(b.dataset.p); } };
+
+/* ---------- auto-jump: follow the platform that got the newest views ---------- */
+// Not on the "All" tab, and not within 2 minutes of you picking a tab yourself.
+let manualAt = 0, lastViewT = null;
+const newestView = d => Math.max(0, ...((d?.events) || []).filter(e => e.type === "view").map(e => e.t || 0));
+function jumpTarget(){
+  const now = {};
+  for (const p of ["youtube", "instagram", "tiktok"]) now[p] = usable(p) ? newestView(all[p]) : 0;
+  const prev = lastViewT; lastViewT = now;
+  if (!prev || plat === "all" || Date.now() - manualAt < 120_000) return null;
+  const fresh = Object.keys(now).filter(p => now[p] > (prev[p] || 0)).sort((a, b) => now[b] - now[a]);
+  return fresh[0] && fresh[0] !== plat ? fresh[0] : null;
+}
 function markTabs(){ document.querySelectorAll(".tab").forEach(b => { const on = b.dataset.p === plat; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }); }
 
 /* one platform's data, tagged so rows know where they came from */
@@ -545,7 +558,8 @@ async function load(){
     if (!r.ok) throw new Error(j.error || r.statusText);
     all = j.platforms; lastFetch = Date.now();
     $("gate").style.display = "none"; $("app").hidden = false;
-    applyView();
+    const jump = jumpTarget();
+    if (jump) setPlat(jump); else applyView();
     $("dot").classList.remove("err");
     first = false;
     schedule(document.hidden ? POLL_HIDDEN_MS : POLL_MS);
