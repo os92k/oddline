@@ -90,6 +90,6 @@ New:
 - TikTok (developer portal, Login Kit): `SITE_URL/api/connect/tiktok/callback`
 
 ## Limits to know
-- Instagram: Business/Creator account, 100 API posts per 24 h, video must be a public direct link (MP4/MOV, H.264 + AAC). In development mode only accounts with a role on the Meta app can connect, which is fine for your own account.
+- Instagram: Business/Creator account, 100 API posts per 24 h, video must be a public direct link (MP4/MOV, H.264 + AAC). In development mode only accounts with a role on the Meta app can connect, which is fine for your own account. ...
 - TikTok: until TikTok audits the app, posts can only be private (`SELF_ONLY`). TikTok exposes no comments API, so the dashboard shows none for it.
 - Neither platform lets an API follow, DM or delete posts.
