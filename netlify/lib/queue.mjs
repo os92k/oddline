@@ -4,6 +4,10 @@ import { getStore } from "@netlify/blobs";
 import { igPublish } from "./instagram.mjs";
 import { ttPublish } from "./tiktok.mjs";
 import { siteUrl } from "./auth-store.mjs";
+import { bufferEnabled, bufferMax, channelPosts, uploadVideo, createTikTokPost } from "./buffer.mjs";
+
+// TikTok posts marked via "buffer" wait here until the feeder hands them to Buffer.
+export const viaBuffer = (p) => p.platform === "tiktok" && p.payload?.via === "buffer";
 
 const store = () => getStore({ name: "oddline-queue", consistency: "strong" });
 const key = (id) => `post:${id}`;
@@ -44,6 +48,7 @@ export async function cancelPost(id) {
   if (!p) throw new Error(`No queued post with id ${id}`);
   if (p.status === "published") throw new Error("Already published. Delete it in the app itself.");
   if (p.status === "processing") throw new Error("It is being published right now and cannot be canceled.");
+  if (p.status === "in_buffer") throw new Error("Already handed to Buffer. Delete it in Buffer (publish.buffer.com) instead.");
   return updatePost(id, { status: "canceled" });
 }
 
@@ -59,6 +64,7 @@ export async function dueIds() {
   const now = Date.now();
   const out = [];
   for (const p of await listPosts()) {
+    if (p.status === "scheduled" && viaBuffer(p)) continue; // the Buffer feeder sends these
     if (p.status === "scheduled" && (!p.publishAt || new Date(p.publishAt).getTime() <= now)) out.push(p.id);
     else if (p.status === "processing" && p.lockUntil < now && p.attempts < MAX_ATTEMPTS) out.push(p.id);
     else if (p.status === "processing" && p.lockUntil < now) await updatePost(p.id, { status: "failed", error: "Publishing run stopped unexpectedly. Use queue_retry to try again." });
@@ -70,6 +76,8 @@ export async function cleanup() {
   const old = Date.now() - 30 * 86400_000;
   for (const p of await listPosts()) {
     if (["published", "canceled", "failed"].includes(p.status) && new Date(p.updatedAt || p.createdAt).getTime() < old) await store().delete(key(p.id));
+    // Never confirmed by Buffer after 30 days (deleted there?): stop tracking it.
+    else if (p.status === "in_buffer" && new Date(p.updatedAt || p.createdAt).getTime() < old) await updatePost(p.id, { status: "published", error: "Not confirmed by Buffer; check TikTok." });
   }
 }
 
@@ -94,6 +102,11 @@ export async function processPost(id) {
     await updatePost(id, { state: post.state });
   };
   try {
+    if (viaBuffer(post)) {
+      const result = await pushToBuffer(post, save);
+      await updatePost(id, { status: "in_buffer", result, error: null, finishedAt: new Date().toISOString() });
+      return "in_buffer";
+    }
     const result =
       post.platform === "instagram"
         ? await igPublish(post.kind, post.payload, post.state || {}, save)
@@ -104,6 +117,49 @@ export async function processPost(id) {
     await updatePost(id, { status: "failed", error: e.message, finishedAt: new Date().toISOString() });
     return "failed";
   }
+}
+
+// ---------- Buffer (TikTok) ----------
+
+// Upload the video to Buffer and schedule it there. Its time: publishAt, or 5 minutes from now
+// if that has passed (for example it waited here because Buffer was full).
+async function pushToBuffer(post, save) {
+  const p = post.payload || {};
+  let assetId = post.state?.assetId;
+  if (!assetId) {
+    assetId = await uploadVideo(p.mediaUrl);
+    await save({ assetId });
+  }
+  const soonest = Date.now() + 5 * 60_000;
+  const at = post.publishAt && new Date(post.publishAt).getTime() > soonest ? post.publishAt : new Date(soonest).toISOString();
+  const b = await createTikTokPost({ text: p.caption, assetId, dueAt: at, coverTimestampMs: p.coverTimestampMs });
+  return { bufferPostId: b.id, bufferDueAt: b.dueAt || at, url: null, note: "Scheduled in Buffer; Buffer publishes it to TikTok." };
+}
+
+// Runs every BUFFER_CHECK_MINUTES (and right after a new TikTok post is queued). One Buffer call:
+// 1. posts Buffer has published (or failed) are marked here, 2. Buffer is topped up to bufferMax().
+export async function feedBuffer(origin) {
+  if (!bufferEnabled()) return "Buffer is off (set BUFFER_API_KEY).";
+  const all = (await listPosts({ platform: "tiktok" })).filter(viaBuffer);
+  const waiting = all.filter((p) => p.status === "scheduled");
+  const handed = all.filter((p) => p.status === "in_buffer");
+  const busy = all.filter((p) => p.status === "processing").length;
+  if (!waiting.length && !handed.length) return "Nothing waiting for Buffer.";
+
+  const remote = await channelPosts();
+  const byId = Object.fromEntries(remote.map((r) => [r.id, r]));
+  let published = 0, failed = 0;
+  for (const p of handed) {
+    const r = byId[p.result?.bufferPostId];
+    if (r?.status === "sent") { await updatePost(p.id, { status: "published" }); published++; }
+    else if (r?.status === "error") { await updatePost(p.id, { status: "failed", error: "Buffer could not publish it to TikTok. Open Buffer to see why." }); failed++; }
+  }
+  const inBuffer = remote.filter((r) => r.status === "scheduled").length + busy;
+  const room = Math.max(0, bufferMax() - inBuffer);
+  const next = waiting.slice(0, room);
+  const results = await Promise.allSettled(next.map((p) => dispatch(p.id, origin)));
+  for (const r of results) if (r.status === "rejected") console.error("buffer dispatch failed:", r.reason?.message);
+  return `Buffer: ${inBuffer}/${bufferMax()} queued, sent ${next.length} more, ${waiting.length - next.length} still waiting here. Marked ${published} published, ${failed} failed.`;
 }
 
 // Hand a post to the background function (15 minute limit instead of 10 seconds).

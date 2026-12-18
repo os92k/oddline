@@ -2,8 +2,9 @@
 import { z } from "zod";
 import * as IG from "./instagram.mjs";
 import * as TT from "./tiktok.mjs";
-import { createPost, getPost, listPosts, cancelPost, reschedule, updatePost, dispatch } from "./queue.mjs";
+import { createPost, getPost, listPosts, cancelPost, reschedule, updatePost, dispatch, feedBuffer, viaBuffer } from "./queue.mjs";
 import { loadAuth } from "./auth-store.mjs";
+import { bufferEnabled, bufferIds, bufferMax } from "./buffer.mjs";
 
 const json = (v) => JSON.stringify(v, null, 2);
 const when = z
@@ -19,7 +20,10 @@ function checkTime(publishAt) {
 async function queueIt(origin, spec) {
   checkTime(spec.publishAt);
   const post = await createPost(spec);
-  if (!spec.publishAt) await dispatch(post.id, origin);
+  if (viaBuffer(post)) {
+    // Goes to Buffer right away if Buffer has room; otherwise it waits in "Up next".
+    try { await feedBuffer(origin); } catch (e) { console.error("buffer feed failed:", e.message); }
+  } else if (!spec.publishAt) await dispatch(post.id, origin);
   return post;
 }
 
@@ -38,7 +42,7 @@ export function registerSocialTools(server, wrap, origin) {
         "YouTube schedules live inside YouTube: use list_scheduled for those.",
       inputSchema: {
         platform: z.enum(["instagram", "tiktok"]).optional(),
-        status: z.enum(["scheduled", "processing", "published", "failed", "canceled"]).optional(),
+        status: z.enum(["scheduled", "processing", "in_buffer", "published", "failed", "canceled"]).optional(),
       },
     },
     wrap(async (a) => json((await listPosts(a)).map(brief))),
@@ -79,6 +83,17 @@ export function registerSocialTools(server, wrap, origin) {
     }),
   );
 
+  server.registerTool(
+    "buffer_feed_now",
+    {
+      description:
+        "TikTok via Buffer: check Buffer now instead of waiting for the hourly check. Marks posts Buffer published, and tops Buffer's queue back up " +
+        "(max BUFFER_MAX_QUEUED, default 10) from the ODDLINE TikTok queue. Uses one Buffer API request.",
+      inputSchema: {},
+    },
+    wrap(async () => feedBuffer(origin)),
+  );
+
   // ---------- setup ----------
   server.registerTool(
     "check_social_setup",
@@ -99,6 +114,11 @@ export function registerSocialTools(server, wrap, origin) {
           try { out.tiktokPrivacyOptions = (await TT.ttCreatorInfo()).privacy_level_options; } catch (e) { out.tiktokCreatorInfo = e.message; }
         }
       } catch (e) { out.tiktok = e.message; }
+      if (!bufferEnabled()) out.buffer = "off: TikTok posts use the TikTok API directly (set BUFFER_API_KEY to post through Buffer)";
+      else {
+        try { const b = await bufferIds(); out.buffer = `ok: TikTok posts go through Buffer${b.name ? " (" + b.name + ")" : ""}, max ${bufferMax()} queued there`; }
+        catch (e) { out.buffer = e.message; }
+      }
       return json(out);
     }),
   );
@@ -188,7 +208,9 @@ export function registerSocialTools(server, wrap, origin) {
       description:
         "Post a video to TikTok from a direct public https link (MP4 recommended, up to 250 MB). TikTok has no native scheduling, so publishAt puts it in the ODDLINE queue and it is published automatically at that time (within about a minute). " +
         "Without publishAt it posts now. Returns a queue id: follow it with queue_get. " +
-        "NOTE: until TikTok approves the app (audit), only privacy SELF_ONLY (private) works. mode=draft sends it to the TikTok app inbox for you to finish by hand. Confirm caption, privacy and time with the user first.",
+        "When Buffer is set up (check_social_setup shows buffer ok), direct posts go through Buffer instead: they wait in the ODDLINE queue, Buffer holds at most 10, " +
+        "and they publish publicly at publishAt (or about 5 minutes after Buffer has room). privacy/duet/stitch settings then follow Buffer's TikTok defaults. " +
+        "Without Buffer: until TikTok approves the app (audit), only privacy SELF_ONLY (private) works. mode=draft always uses the TikTok API and sends it to the TikTok app inbox. Confirm caption and time with the user first.",
       inputSchema: {
         videoUrl: z.string().url(),
         caption: z.string().max(2200).default("").describe("Caption with hashtags"),
@@ -206,7 +228,9 @@ export function registerSocialTools(server, wrap, origin) {
     wrap(async (a) => {
       if (!a.videoUrl.startsWith("https://")) throw new Error("videoUrl must use https");
       const { publishAt, videoUrl, ...rest } = a;
-      const p = await queueIt(origin, { platform: "tiktok", kind: "video", publishAt, payload: { ...rest, mediaUrl: videoUrl } });
+      const via = bufferEnabled() && a.mode !== "draft" ? "buffer" : "tiktok";
+      const p = await queueIt(origin, { platform: "tiktok", kind: "video", publishAt, payload: { ...rest, mediaUrl: videoUrl, via } });
+      if (via === "buffer") return `Queued for TikTok via Buffer${publishAt ? " at " + p.publishAt : " (as soon as possible)"}. Queue id: ${p.id}. Status ${(await getPost(p.id))?.status}: "in_buffer" or "processing" means it was handed to Buffer; "scheduled" means it waits until Buffer has room.`;
       return publishAt ? `Scheduled TikTok video for ${p.publishAt}. Queue id: ${p.id}` : `Publishing TikTok video now. Queue id: ${p.id} (check with queue_get)`;
     }),
   );
@@ -251,6 +275,14 @@ export async function crossPost(origin, a) {
         const p = await queueIt(origin, { platform, kind: "reel", publishAt: a.publishAt, payload: { mediaUrl: a.videoUrl, caption, shareToFeed: true } });
         lines.push(`Instagram reel ${a.publishAt ? "scheduled for " + p.publishAt : "publishing now"} (queue id ${p.id})`);
       } else {
+        if (bufferEnabled()) {
+          const p = await queueIt(origin, {
+            platform, kind: "video", publishAt: a.publishAt,
+            payload: { mediaUrl: a.videoUrl, caption, mode: "direct", via: "buffer", aiGenerated: !!a.aiGenerated },
+          });
+          lines.push(`TikTok video queued via Buffer${a.publishAt ? " for " + p.publishAt : " (as soon as possible)"} (queue id ${p.id})`);
+          continue;
+        }
         if (!(await TT.ttConfigured())) throw new Error("TikTok is not connected");
         const privacy = process.env.TIKTOK_DEFAULT_PRIVACY || "SELF_ONLY";
         const p = await queueIt(origin, {

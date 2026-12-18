@@ -66,6 +66,34 @@ Important: until TikTok audits your app, every post is forced to **private** (`S
 Optional: `TIKTOK_PULL_FROM_URL=true` makes TikTok download the video itself, but only after you verify your video host domain in the portal.
 Default is to upload the file from the server, which needs no verification.
 
+## 4b. TikTok through Buffer (recommended: TikTok won't audit a personal app)
+TikTok only approves apps that other people use, so ODDLINE can't post publicly by itself. Buffer's app is already approved,
+so ODDLINE hands TikTok posts to Buffer. ODDLINE keeps the full TikTok queue ("Up next"); Buffer only ever holds
+`BUFFER_MAX_QUEUED` posts (free plan limit: 10 per channel). Every `BUFFER_CHECK_MINUTES` (default 60) ODDLINE checks Buffer with
+one request: posts Buffer published are marked published here, and Buffer is topped back up with the next posts.
+A new TikTok post is also sent straight away if Buffer has room.
+
+1. Make a free Buffer account at https://buffer.com and connect your TikTok account (Buffer may ask for a TikTok **Business** account:
+   TikTok app > Settings > Account > Switch to Business account).
+2. In Buffer, open the TikTok channel settings and make sure posts publish **automatically** (not as phone notifications).
+3. Create an API key at https://publish.buffer.com/settings/api. Give it read + write for **posts** and **assets**.
+4. Netlify variables, then redeploy:
+
+| Variable | Value |
+|---|---|
+| `BUFFER_API_KEY` | the key from step 3 (this turns the Buffer route on) |
+| `BUFFER_MAX_QUEUED` | optional, default `10` (Buffer free plan limit per channel) |
+| `BUFFER_CHECK_MINUTES` | optional, default `60` (min 5). Free API budget is about 1,000 requests per channel per month: 60 minutes uses ~720 |
+| `BUFFER_ORG_ID`, `BUFFER_TIKTOK_CHANNEL_ID` | optional: skip the automatic lookups |
+| `TIKTOK_VIA_BUFFER` | optional: set `false` to switch back to the TikTok API without removing the key |
+
+5. Ask your AI to run `check_social_setup`: `buffer` should say ok. `buffer_feed_now` runs the check immediately.
+
+Notes: posts go out at their `publishAt` time, or about 5 minutes after Buffer has room if that time has passed.
+Privacy, duet and stitch follow Buffer's TikTok settings. `tt_post` with `mode: draft` still uses the TikTok API (inbox draft).
+Connecting more channels in Buffer (up to 3 on free) also raises the monthly API budget.
+To cancel a post that is already in Buffer, delete it in Buffer.
+
 ## 5. Video links (needed for Instagram and TikTok)
 Both platforms take a public direct https link to the MP4. Google Drive/Dropbox share pages do not work.
 Use storage that gives a plain file URL (Cloudflare R2, Supabase Storage, S3, Bunny, GitHub release asset).

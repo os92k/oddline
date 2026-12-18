@@ -1,5 +1,8 @@
 // Runs every minute: starts publishing every Instagram / TikTok post whose time has come.
-import { dueIds, dispatch, cleanup } from "../lib/queue.mjs";
+// TikTok posts that go through Buffer are fed to Buffer every BUFFER_CHECK_MINUTES (default 60)
+// to stay inside Buffer's free API budget (about 1,000 requests per channel per month).
+import { dueIds, dispatch, cleanup, feedBuffer } from "../lib/queue.mjs";
+import { bufferEnabled } from "../lib/buffer.mjs";
 
 export const config = { schedule: "* * * * *" };
 
@@ -8,6 +11,12 @@ export default async (req) => {
   const ids = await dueIds();
   const results = await Promise.allSettled(ids.map((id) => dispatch(id, origin)));
   for (const r of results) if (r.status === "rejected") console.error("dispatch failed:", r.reason?.message);
+
+  let buffer = "";
+  const every = Math.max(5, Number(process.env.BUFFER_CHECK_MINUTES || 60));
+  if (bufferEnabled() && Math.floor(Date.now() / 60_000) % every === 0) {
+    try { buffer = " | " + (await feedBuffer(origin)); } catch (e) { console.error("buffer feed failed:", e.message); }
+  }
   if (new Date().getMinutes() === 0) await cleanup();
-  return new Response(`started ${ids.length}`);
+  return new Response(`started ${ids.length}${buffer}`);
 };

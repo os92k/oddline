@@ -17,9 +17,9 @@ async function queueFor(platform) {
   if (platform === "youtube") return [];
   const keep = Date.now() - 7 * 86400_000;
   return (await listPosts({ platform }))
-    .filter((p) => ["scheduled", "processing"].includes(p.status) || (p.status === "failed" && new Date(p.updatedAt || p.createdAt).getTime() > keep))
+    .filter((p) => ["scheduled", "processing", "in_buffer"].includes(p.status) || (p.status === "failed" && new Date(p.updatedAt || p.createdAt).getTime() > keep))
     .map((p) => ({
-      id: p.id, kind: p.kind, status: p.status, publishAt: p.publishAt,
+      id: p.id, kind: p.kind, status: p.status, publishAt: p.result?.bufferDueAt || p.publishAt, via: p.payload?.via || null,
       title: (p.payload?.caption || "").split("\n")[0].slice(0, 90) || `${p.kind} post`,
       error: p.error,
     }));

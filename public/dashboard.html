@@ -660,7 +660,7 @@ function renderGoals(){
 
 function upNext(){
   const a = data.videos.filter(v => v.status === "scheduled").map(v => ({k: v.id, title: v.title, thumb: v.thumbnail, at: v.publishAt, plat: v.plat, status: "scheduled"}));
-  const b = (data.queue || []).map(q => ({k: q.id, title: q.title, thumb: null, at: q.publishAt, plat: q.plat, status: q.status, err: q.error}));
+  const b = (data.queue || []).map(q => ({k: q.id, title: q.title, thumb: null, at: q.publishAt, plat: q.plat, status: q.status, err: q.error, via: q.via}));
   return [...a, ...b].sort((x, y) => (x.status === "failed") - (y.status === "failed") || (x.at || "").localeCompare(y.at || ""));
 }
 function renderNext(){
@@ -672,6 +672,9 @@ function renderNext(){
   $("next").innerHTML = (open.next ? s : s.slice(0, LIMIT.next)).map(v => {
     const th = v.thumb ? `<img src="${esc(v.thumb)}" alt="">` : `<div class="phi">${pico(v.plat || plat)}</div>`;
     const when = v.status === "failed" ? `<span class="tag bad" title="${esc(v.err)}">failed</span>${esc((v.err || "").slice(0, 40))}`
+      : v.status === "in_buffer" ? `<span class="tag run">in Buffer</span>${v.at ? clock(v.at) : ""}`
+      : v.via === "buffer" && v.status === "processing" ? `<span class="tag run">sending to Buffer…</span>`
+      : v.via === "buffer" && !v.at ? `<span class="tag run">waiting for Buffer</span>`
       : v.status === "processing" || !v.at ? `<span class="tag run">publishing…</span>`
       : `<span class="cd" data-cd="${v.at}"></span>${clock(v.at)}`;
     return `<div class="nx">${th}<div style="min-width:0"><div class="t">${pb(v.plat)}${esc(v.title)}</div><div class="w">${when}</div></div></div>`;
